@@ -20,6 +20,7 @@ import static org.mockito.Mockito.after;
 import static org.mockito.Mockito.timeout;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -195,6 +196,33 @@ class PushNotificationTests extends IntegrationTest {
         assertTrue(payload.contains("\"title\":\"New shift on 10/05/2030\""), payload);
         assertTrue(payload.contains("\"body\":\"10/05/2030 · 18:00 - 02:00 (+1) · Hall\""), payload);
         assertTrue(payload.contains("\"url\":\"/notifications\""), payload);
+        // For the badge on the app's icon: the notice this push is about is already counted
+        assertTrue(payload.contains("\"unread\":1"), payload);
+    }
+
+    @Test
+    void eachPushCarriesTheWorkersUnreadCount() throws Exception {
+        subscribe(worker, PHONE);
+
+        mockMvc.perform(postJson("/api/worker-shifts", """
+                        [ { "workerId": %d, "zoneId": %d, "date": "2030-05-11", "startTime": "10:00", "endTime": "14:00" } ]
+                        """.formatted(worker.getUserId(), hall.getId())).with(as(owner)))
+                .andExpect(status().isCreated());
+        verify(webPushClient, timeout(WAIT_MS).times(1)).send(anyString(), anyString(), anyString(), any());
+        assignShift(worker);
+
+        ArgumentCaptor<byte[]> payloads = ArgumentCaptor.forClass(byte[].class);
+        verify(webPushClient, timeout(WAIT_MS).times(2)).send(anyString(), anyString(), anyString(), payloads.capture());
+        assertTrue(new String(payloads.getAllValues().get(1)).contains("\"unread\":2"));
+
+        // Reading them in the app brings the next push's count back down
+        mockMvc.perform(post("/api/notifications/read-all").with(as(worker))).andExpect(status().isNoContent());
+        mockMvc.perform(postJson("/api/worker-shifts", """
+                        [ { "workerId": %d, "zoneId": %d, "date": "2030-05-12", "startTime": "10:00", "endTime": "14:00" } ]
+                        """.formatted(worker.getUserId(), hall.getId())).with(as(owner)))
+                .andExpect(status().isCreated());
+        verify(webPushClient, timeout(WAIT_MS).times(3)).send(anyString(), anyString(), anyString(), payloads.capture());
+        assertTrue(new String(payloads.getValue()).contains("\"unread\":1"));
     }
 
     @Test
