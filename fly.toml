@@ -1,0 +1,39 @@
+# fly.toml app configuration file generated for unfurling-moonrise-5750 on 2026-11-21T15:14:27+01:00
+#
+# See https://docs.fly.io/reference/configuration for information about how to use this file.
+#
+
+app = 'unfurling-moonrise-5750'
+primary_region = 'lhr'
+# Room to spare if the JVM goes past 512 MB, instead of being killed for running out of memory
+swap_size_mb = 512
+
+[build]
+  dockerfile = 'Dockerfile'
+
+[http_service]
+  internal_port = 8080
+  force_https = true
+  auto_stop_machines = 'off'
+  auto_start_machines = true
+  min_machines_running = 1
+  processes = ['app']
+
+  # The JVM takes a while to boot; give it time before health checks count
+  [[http_service.checks]]
+    grace_period = '60s'
+    interval = '30s'
+    timeout = '5s'
+    method = 'GET'
+    path = '/actuator/health'
+
+[env]
+  # Shared CPUs drop to a small baseline once their burst balance runs out, and a JVM boot
+  # spends it fast: compile less at startup (C1 only), use the light collector, keep the heap
+  # inside 512 MB
+  JAVA_TOOL_OPTIONS = '-XX:TieredStopAtLevel=1 -XX:+UseSerialGC -XX:MaxRAMPercentage=60 -Xss512k'
+
+[[vm]]
+  memory = '512mb'
+  cpu_kind = 'shared'
+  cpus = 2

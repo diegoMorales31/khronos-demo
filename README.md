@@ -975,6 +975,23 @@ JWT_SECRET=test-only-secret-0123456789-abcdefghijkl ./mvnw test
 
 `./mvnw test -Dtest=TokenFlowTests` checks the token rules without a database. CI runs the same suite on every push and pull request (`.github/workflows/ci.yml`).
 
+## Deploying to Fly.io
+
+The API runs on Fly.io as app `unfurling-moonrise-5750` in `lhr` (London), close to the Supabase database in `eu-west-1`: https://unfurling-moonrise-5750.fly.dev. `fly.toml` builds the `Dockerfile` as it is and keeps one machine always running (`auto_stop_machines = 'off'`, `min_machines_running = 1`).
+
+The machine is a `shared-cpu-2x` with 512 MB and 512 MB of swap, about $4.40 a month, under the $5 below which Fly waives a personal organization's bill (a 1 GB `shared-cpu-1x` is $6.70). Shared CPUs drop to a baseline of 6.25% of a core per vCPU once their burst balance is spent, and a JVM boot spends it: on a `shared-cpu-1x`, three restarts in a row left the app still starting after 5 minutes, until Fly stopped it. With two vCPUs and `JAVA_TOOL_OPTIONS` in `fly.toml` (C1 compiler only, Serial GC, heap at 60% of memory) it starts in about 13 s. Avoid restarting it many times in a row (each `fly secrets set` is a restart); if it ever hangs on startup again, the "CPU Quota Balance and Throttling" panel in Fly's Grafana shows whether it was throttled. A stopped machine would make the first request wait for the JVM to boot (about 30 s), drop the `@Async` emails sent after a response, and the login limits are counted in memory, per machine. The health check calls `/actuator/health`, with a 60 s grace period for the start.
+
+The variables in `.env` are Fly secrets, not part of the image. To change one, or to load `.env` again:
+
+```bash
+fly secrets set JWT_SECRET=...                                # restarts the machine
+grep -v -E '^\s*(#|$)' .env | fly secrets import              # every variable in .env
+```
+
+To ship a change, run `fly deploy --ha=false` from this directory: `--ha=false` keeps it at one machine. `fly status` and `fly logs` show how it went. `fly deploy` uploads the folder as it is, uncommitted changes included; to ship exactly what a branch has committed, deploy from a clean export: `git archive HEAD | tar -x -C <empty dir>`, copy `fly.toml` in, and run `fly deploy --ha=false` there.
+
+`CORS_ALLOWED_ORIGINS` is the front on Cloudflare, https://khronos-demo-front.dmorgal31.workers.dev. Add any other origin the app is served from, comma-separated.
+
 ## Project structure
 
 ```
