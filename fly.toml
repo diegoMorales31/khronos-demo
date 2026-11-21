@@ -28,6 +28,8 @@ swap_size_mb = 512
     path = '/actuator/health'
 
 [env]
+  # Production profile (application-prod.properties); the database comes from the DB_* secrets
+  SPRING_PROFILES_ACTIVE = 'prod'
   # Shared CPUs drop to a small baseline once their burst balance runs out, and a JVM boot
   # spends it fast: compile less at startup (C1 only), use the light collector, keep the heap
   # inside 512 MB

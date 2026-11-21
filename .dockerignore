@@ -5,4 +5,5 @@
 .vscode
 target
 .env
+.env.*
 *.iml

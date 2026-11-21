@@ -927,6 +927,18 @@ Every error comes back in the same shape:
 
 Copy `.env.example` to `.env` and fill it in. It lists every variable the app reads, with its default. At least set `JWT_SECRET` (`openssl rand -base64 48`) and, on a new database, `APP_ADMIN_USERNAME`, `APP_ADMIN_PASSWORD` and `APP_ADMIN_EMAIL` so you can sign in.
 
+### Profiles
+
+The database depends on the Spring profile; everything else in `.env` is shared.
+
+| Profile | When | Database settings |
+|---|---|---|
+| `dev` | The default: no profile chosen (`./mvnw spring-boot:run`, the IDE) | `.env.dev` (`application-dev.properties`) |
+| `prod` | Fly.io (`SPRING_PROFILES_ACTIVE` in `fly.toml`), or `./mvnw spring-boot:run -Dspring-boot.run.profiles=prod` | Fly secrets; locally `.env.prod` (`application-prod.properties`) |
+| `test` | The integration tests | `DB_*` environment variables (see [Tests](#tests)) |
+
+Put `DB_URL`, `DB_USERNAME` and `DB_PASSWORD` in `.env.dev` and `.env.prod`, not in `.env`. A profile's file overrides `.env`, and environment variables override both. Every `.env*` file but `.env.example` is git-ignored. Forgetting the profile runs `dev`, so a local run never reaches the production database by accident.
+
 **With Docker** (no Java or PostgreSQL needed):
 
 ```bash
@@ -935,7 +947,7 @@ docker compose up --build
 
 This starts PostgreSQL 16 and the API on http://localhost:8080. The API reads `.env` but always uses the compose database, whatever `DB_URL` says. `docker compose down -v` deletes the database.
 
-**With Maven**, against your own PostgreSQL (the `DB_*` variables in `.env`): run `./mvnw spring-boot:run`, or start `KhronosDemoApplication` from your IDE.
+**With Maven**, against your own PostgreSQL (the `DB_*` variables in `.env.dev`): run `./mvnw spring-boot:run`, or start `KhronosDemoApplication` from your IDE.
 
 Swagger UI is at http://localhost:8080/swagger-ui.html: call `POST /api/auth/login`, then paste the `accessToken` into **Authorize**.
 
@@ -965,7 +977,7 @@ Flyway owns the schema. The scripts are in `src/main/resources/db/migration` and
 
 ### Tests
 
-The integration tests start the whole app against a real, **empty** PostgreSQL database given by `DB_URL`, `DB_USERNAME` and `DB_PASSWORD`, and empty every table before and after each test. Never point them at a database whose data you need: the app also reads `DB_URL` from `.env`, so override it as below. As a safety net the tests refuse to start, before migrating anything, unless the database name contains `test`. `JWT_SECRET` must also be set (any value). Push is on in the tests, with a VAPID pair made for them in `application-test.properties`, and nothing is pushed: `WebPushClient` is mocked.
+The integration tests start the whole app against a real, **empty** PostgreSQL database given by `DB_URL`, `DB_USERNAME` and `DB_PASSWORD`, and empty every table before and after each test. Never point them at a database whose data you need. They run with the `test` profile, so `.env.dev` and `.env.prod` are not read, but `.env` is: keep `DB_*` out of it and set them as below. As a safety net the tests refuse to start, before migrating anything, unless the database name contains `test`. `JWT_SECRET` must also be set (any value). Push is on in the tests, with a VAPID pair made for them in `application-test.properties`, and nothing is pushed: `WebPushClient` is mocked.
 
 ```bash
 docker run -d --name khronos-test-db -p 5433:5432 -e POSTGRES_USER=khronos -e POSTGRES_PASSWORD=khronos -e POSTGRES_DB=khronos_test postgres:16-alpine
@@ -977,15 +989,16 @@ JWT_SECRET=test-only-secret-0123456789-abcdefghijkl ./mvnw test
 
 ## Deploying to Fly.io
 
-The API runs on Fly.io as app `unfurling-moonrise-5750` in `lhr` (London), close to the Supabase database in `eu-west-1`: https://unfurling-moonrise-5750.fly.dev. `fly.toml` builds the `Dockerfile` as it is and keeps one machine always running (`auto_stop_machines = 'off'`, `min_machines_running = 1`).
+The API runs on Fly.io as app `unfurling-moonrise-5750` in `lhr` (London), in the same city as the Supabase database (`eu-west-2`, London): https://unfurling-moonrise-5750.fly.dev. `fly.toml` builds the `Dockerfile` as it is and keeps one machine always running (`auto_stop_machines = 'off'`, `min_machines_running = 1`).
 
 The machine is a `shared-cpu-2x` with 512 MB and 512 MB of swap, about $4.40 a month, under the $5 below which Fly waives a personal organization's bill (a 1 GB `shared-cpu-1x` is $6.70). Shared CPUs drop to a baseline of 6.25% of a core per vCPU once their burst balance is spent, and a JVM boot spends it: on a `shared-cpu-1x`, three restarts in a row left the app still starting after 5 minutes, until Fly stopped it. With two vCPUs and `JAVA_TOOL_OPTIONS` in `fly.toml` (C1 compiler only, Serial GC, heap at 60% of memory) it starts in about 13 s. Avoid restarting it many times in a row (each `fly secrets set` is a restart); if it ever hangs on startup again, the "CPU Quota Balance and Throttling" panel in Fly's Grafana shows whether it was throttled. A stopped machine would make the first request wait for the JVM to boot (about 30 s), drop the `@Async` emails sent after a response, and the login limits are counted in memory, per machine. The health check calls `/actuator/health`, with a 60 s grace period for the start.
 
-The variables in `.env` are Fly secrets, not part of the image. To change one, or to load `.env` again:
+Fly runs the `prod` profile (`SPRING_PROFILES_ACTIVE = 'prod'` in `fly.toml`). The variables in `.env` and `.env.prod` are Fly secrets, not part of the image. To change one, or to load a file again:
 
 ```bash
 fly secrets set JWT_SECRET=...                                # restarts the machine
 grep -v -E '^\s*(#|$)' .env | fly secrets import              # every variable in .env
+grep -v -E '^\s*(#|$)' .env.prod | fly secrets import         # the production database
 ```
 
 To ship a change, run `fly deploy --ha=false` from this directory: `--ha=false` keeps it at one machine. `fly status` and `fly logs` show how it went. `fly deploy` uploads the folder as it is, uncommitted changes included; to ship exactly what a branch has committed, deploy from a clean export: `git archive HEAD | tar -x -C <empty dir>`, copy `fly.toml` in, and run `fly deploy --ha=false` there.
