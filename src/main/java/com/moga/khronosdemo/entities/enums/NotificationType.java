@@ -11,5 +11,7 @@ public enum NotificationType {
     /** data: { before: event, after: event } */
     EVENT_CHANGED,
     /** data: { event: event, reason: EVENT_CANCELLED | NO_COVERING_SHIFT | null } */
-    EVENT_UNASSIGNED
+    EVENT_UNASSIGNED,
+    /** data: { events: [event] }: global events, told to every active worker of the establishment */
+    EVENT_ANNOUNCED
 }

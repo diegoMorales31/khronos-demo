@@ -83,6 +83,20 @@ public class WorkerNotificationListener {
                 eventLine(notification.event()) + (notification.reason() != null ? "\n" + notification.reason() : ""));
     }
 
+    @Async
+    @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
+    public void onEventsAnnounced(EventsAnnouncedNotification notification) {
+        List<EventDetails> events = notification.events().stream()
+                .sorted(Comparator.comparing(EventDetails::dateTime))
+                .toList();
+        if (events.isEmpty()) {
+            return;
+        }
+        String title = events.size() == 1 ? "New event for everyone: " + events.get(0).title()
+                : events.size() + " new events for everyone";
+        push(notification.recipient(), title, pushLines(events.stream().map(this::eventLine).toList()));
+    }
+
     private static String assignedTitle(List<ShiftDetails> shifts, List<EventDetails> events) {
         if (events.isEmpty()) {
             return shifts.size() == 1 ? "New shift on " + shifts.get(0).date().format(DATE) : "You have " + shifts.size() + " new shifts";

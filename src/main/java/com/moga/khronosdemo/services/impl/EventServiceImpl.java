@@ -5,12 +5,14 @@ import com.moga.khronosdemo.dtos.request.GlobalEventRequestDTO;
 import com.moga.khronosdemo.dtos.response.EventResponseDTO;
 import com.moga.khronosdemo.entities.Establishment;
 import com.moga.khronosdemo.entities.Event;
+import com.moga.khronosdemo.entities.Worker;
 import com.moga.khronosdemo.entities.Zone;
 import com.moga.khronosdemo.exceptions.BusinessRuleException;
 import com.moga.khronosdemo.exceptions.ResourceNotFoundException;
 import com.moga.khronosdemo.mappers.EventMapper;
 import com.moga.khronosdemo.notifications.EventDetails;
 import com.moga.khronosdemo.notifications.EventUnassignedNotification;
+import com.moga.khronosdemo.notifications.EventsAnnouncedNotification;
 import com.moga.khronosdemo.notifications.Recipient;
 import com.moga.khronosdemo.repositories.EstablishmentRepository;
 import com.moga.khronosdemo.repositories.EventRepository;
@@ -74,10 +76,15 @@ public class EventServiceImpl implements EventService {
 
         List<EventResponseDTO> created = new ArrayList<>();
 
+        List<EventDetails> announced = new ArrayList<>();
+
         for (GlobalEventRequestDTO request : requests) {
             Event event = eventMapper.toEntity(request, establishment);
             created.add(eventMapper.toResponse(eventRepository.save(event)));
+            announced.add(EventDetails.of(event));
         }
+
+        announce(establishmentId, announced, List.of());
 
         return created;
     }
@@ -142,12 +149,20 @@ public class EventServiceImpl implements EventService {
     public EventResponseDTO updateGlobal(Long id, GlobalEventRequestDTO request) {
 
         Event event = lockWithAssignedWorkers(id);
+        boolean wasGlobal = event.isGlobal();
+        List<Long> assignedIds = workerEventRepository.findWorkerIdsByEventId(id);
 
         EventDetails before = EventDetails.of(event);
 
         eventMapper.updateEntity(event, request);
 
         assignmentReconciler.reconcileEventChange(event, before);
+
+        // An event that just became global is told to the whole establishment. The people on it already got
+        // the change (or were taken off it) from the reconciler, so they are not told twice.
+        if (!wasGlobal) {
+            announce(event.getEstablishment().getId(), List.of(EventDetails.of(event)), assignedIds);
+        }
 
         return eventMapper.toResponse(event);
     }
@@ -160,6 +175,16 @@ public class EventServiceImpl implements EventService {
                 new EventUnassignedNotification(Recipient.of(workerEvent.getWorker()), details,
                         EventUnassignedNotification.EVENT_CANCELLED)));
         eventRepository.delete(event);
+    }
+
+    // One notification per active worker of the establishment, with every event of the request, whether or
+    // not they are on them; except the workers in skip. An inactive worker can't sign in, so isn't told.
+    private void announce(Long establishmentId, List<EventDetails> events, List<Long> skip) {
+        for (Worker worker : workerRepository.findByEstablishment_Id(establishmentId)) {
+            if (Boolean.TRUE.equals(worker.getActive()) && !skip.contains(worker.getUserId())) {
+                eventPublisher.publishEvent(new EventsAnnouncedNotification(Recipient.of(worker), events));
+            }
+        }
     }
 
     private Event getEvent(Long id) {

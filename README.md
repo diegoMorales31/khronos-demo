@@ -668,6 +668,7 @@ Workers are notified whenever their schedule changes, in the app's list of notif
 | Shifts and events are given to them together (`POST /api/worker-shifts/with-events`) | **One notification per worker** with both, their new shifts and their events: "You have 1 new shift and 2 events" |
 | An event they are assigned to is edited | Event changed, with before and after |
 | They are unassigned, the event or its zone is deleted, or their shift no longer covers the event | No longer assigned, with the reason |
+| The owner creates global events, or makes an event global | **Every active worker of the establishment**, assigned or not, gets **one notification per request** with all those events by date: "New event for everyone: <title>" for one, "N new events for everyone" for several. When an event is made global, the people already on it get only its *event changed* notification, not this one too. Editing an event that is already global tells only the people on it, like any other event; inactive workers are never told |
 
 A rejected request (for example, a batch of shifts where one fails) notifies nobody. Grouping only covers what is created in the same request: shifts created in separate requests, and every change, cancellation or unassignment, still make one notification each.
 
@@ -686,6 +687,7 @@ The API keeps only the facts, so the app words them in the reader's language: `t
 | `SHIFT_CANCELLED` | `{ "shift": shift }` |
 | `EVENT_CHANGED` | `{ "before": event, "after": event }` |
 | `EVENT_UNASSIGNED` | `{ "event": event, "reason": "EVENT_CANCELLED" \| "NO_COVERING_SHIFT" \| null }` |
+| `EVENT_ANNOUNCED` | `{ "events": [event] }`, by date: global events, told to every active worker of the establishment |
 
 where a shift is `{ "date": "2030-05-10", "startTime": "18:00", "endTime": "02:00", "endsNextDay": true, "zone": "Bar" }` and an event `{ "title": "Wedding dinner", "dateTime": "2030-05-10T19:00", "zone": "Hall" }`, with `"zone": null` for a global event.
 

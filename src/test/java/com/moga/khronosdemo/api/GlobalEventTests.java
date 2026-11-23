@@ -13,6 +13,7 @@ import org.junit.jupiter.api.Test;
 import java.time.LocalDate;
 
 import static org.hamcrest.Matchers.hasSize;
+import static org.hamcrest.Matchers.nullValue;
 import static org.hamcrest.Matchers.startsWith;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -165,6 +166,74 @@ class GlobalEventTests extends IntegrationTest {
                 .andExpect(status().isNoContent());
 
         assertEquals(false, eventRepository.existsById(eventId));
+    }
+
+    @Test
+    void creatingGlobalEventsTellsEveryActiveWorkerOnceWithAllOfThem() throws Exception {
+        Worker colleague = createWorker(venue, "colleague");
+        Worker away = createWorker(venue, "away");
+        away.setActive(false);
+        workerRepository.save(away);
+        Worker elsewhere = createWorker(createEstablishment(owner), "elsewhere");
+
+        mockMvc.perform(postJson("/api/events/establishment/{id}", """
+                        [ { "title": "Staff meeting", "dateTime": "2030-05-11T10:00:00", "peopleNumber": 10 },
+                          { "title": "Inventory day", "dateTime": "2030-05-10T09:00:00", "peopleNumber": 10 } ]
+                        """, venue.getId()).with(as(owner)))
+                .andExpect(status().isCreated());
+
+        mockMvc.perform(getJson("/api/notifications").with(as(worker)))
+                .andExpect(jsonPath("$.items", hasSize(1)))
+                .andExpect(jsonPath("$.items[0].type").value("EVENT_ANNOUNCED"))
+                .andExpect(jsonPath("$.items[0].data.events", hasSize(2)))
+                .andExpect(jsonPath("$.items[0].data.events[0].title").value("Inventory day"))
+                .andExpect(jsonPath("$.items[0].data.events[0].zone").value(nullValue()));
+        assertEquals(1, noticesOf(colleague));
+        assertEquals(0, noticesOf(away));
+        assertEquals(0, noticesOf(elsewhere));
+    }
+
+    @Test
+    void zoneEventsAreNotAnnounced() throws Exception {
+        mockMvc.perform(postJson("/api/events", """
+                        [ { "title": "Dinner", "dateTime": "2030-05-10T19:00:00", "zoneId": %d, "peopleNumber": 40 } ]
+                        """.formatted(hall.getId())).with(as(owner)))
+                .andExpect(status().isCreated());
+
+        assertEquals(0, noticesOf(worker));
+    }
+
+    @Test
+    void makingAnEventGlobalTellsEveryoneOnceAndThePeopleOnItOnlyOfTheChange() throws Exception {
+        Worker colleague = createWorker(venue, "colleague");
+        createShift(worker, terrace, DAY, "18:00", "23:00");
+        Event dinner = createEvent(terrace, DAY.atTime(19, 0));
+        assign(worker, dinner);
+
+        mockMvc.perform(putJson("/api/events/{id}/global", """
+                        { "title": "Dinner", "dateTime": "2030-05-10T19:00:00", "peopleNumber": 40 }
+                        """, dinner.getId()).with(as(owner)))
+                .andExpect(status().isOk());
+
+        mockMvc.perform(getJson("/api/notifications").with(as(worker)))
+                .andExpect(jsonPath("$.items", hasSize(1)))
+                .andExpect(jsonPath("$.items[0].type").value("EVENT_CHANGED"));
+        mockMvc.perform(getJson("/api/notifications").with(as(colleague)))
+                .andExpect(jsonPath("$.items", hasSize(1)))
+                .andExpect(jsonPath("$.items[0].type").value("EVENT_ANNOUNCED"));
+
+        // Editing an event that is already global tells only the people on it
+        mockMvc.perform(putJson("/api/events/{id}/global", """
+                        { "title": "Dinner", "dateTime": "2030-05-10T19:30:00", "peopleNumber": 40 }
+                        """, dinner.getId()).with(as(owner)))
+                .andExpect(status().isOk());
+
+        assertEquals(2, noticesOf(worker));
+        assertEquals(1, noticesOf(colleague));
+    }
+
+    private long noticesOf(Worker who) {
+        return jdbcTemplate.queryForObject("select count(*) from notifications where user_id = ?", Long.class, who.getUserId());
     }
 
     private Long createGlobalEvent(String dateTime) throws Exception {

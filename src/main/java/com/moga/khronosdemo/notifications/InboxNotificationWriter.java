@@ -62,6 +62,15 @@ public class InboxNotificationWriter {
         record(notification.recipient(), NotificationType.EVENT_UNASSIGNED, data);
     }
 
+    @TransactionalEventListener(phase = TransactionPhase.BEFORE_COMMIT)
+    public void onEventsAnnounced(EventsAnnouncedNotification notification) {
+        if (notification.events().isEmpty()) {
+            return;
+        }
+        record(notification.recipient(), NotificationType.EVENT_ANNOUNCED, Map.of(
+                "events", notification.events().stream().sorted(Comparator.comparing(EventDetails::dateTime)).map(InboxNotificationWriter::event).toList()));
+    }
+
     private void record(Recipient recipient, NotificationType type, Object data) {
         notificationService.record(recipient.userId(), type, data);
     }
