@@ -76,12 +76,14 @@ public class InboxNotificationWriter {
                 "zone", shift.zoneName());
     }
 
-    // { title: "Wedding dinner", dateTime: "2030-05-10T19:00", zone: "Hall" }, in the establishment's local time
+    // { title: "Wedding dinner", dateTime: "2030-05-10T19:00", zone: "Hall" }, in the establishment's local time;
+    // zone is null for a global event. Map.of refuses a null value, hence the HashMap.
     private static Map<String, Object> event(EventDetails event) {
-        return Map.of(
-                "title", event.title(),
-                "dateTime", event.dateTime().format(DateTimeFormatter.ofPattern("yyyy-MM-dd'T'HH:mm")),
-                "zone", event.zoneName());
+        Map<String, Object> data = new HashMap<>();
+        data.put("title", event.title());
+        data.put("dateTime", event.dateTime().format(DateTimeFormatter.ofPattern("yyyy-MM-dd'T'HH:mm")));
+        data.put("zone", event.zoneName());
+        return data;
     }
 
     private static String reasonCode(String reason) {

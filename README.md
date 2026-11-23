@@ -37,7 +37,7 @@ And it keeps the inventory of drinks and supplies: suppliers, products, a stock 
 | **Zone** | An area inside an establishment. Zone names are unique within their establishment. |
 | **Worker** | A user with the `WORKER` role who works at one establishment. The worker shares its ID with its user, and it can be marked active or inactive. |
 | **WorkerShift** | A block of time a worker spends in a zone: a date, a start time and an end time. It can run past midnight. |
-| **Event** | Something scheduled in a zone at a specific date and time, with a title, an expected number of people and a description. |
+| **Event** | Something scheduled in a zone at a specific date and time, with a title, an expected number of people and a description. A **global** event has no zone: it takes place in every zone of its establishment. |
 | **WorkerEvent** | The assignment of a worker to an event. |
 | **WorkerRate** | What a worker costs per hour, in euros, from a given day. |
 | **TimeEntry** | A clock-in and its clock-out, as recorded. Never deleted through the API, only corrected or voided. |
@@ -189,12 +189,13 @@ These rules are enforced in the service layer. Breaking one returns **409 Confli
 
 **Events and assignments**
 - Events are created **in batches**: `POST /api/events` takes a list, possibly across several zones. It's all or nothing: if one item is invalid or its zone doesn't exist, no events are saved.
+- **Global events** take place in every zone of an establishment. `POST /api/events/establishment/{establishmentId}` creates a batch of them, with the same fields as a zone's event but no `zoneId`. `PUT /api/events/{id}/global` makes an event global (or edits a global one), keeping it in its establishment; `PUT /api/events/{id}` with a `zoneId` puts it back in one zone. A global event comes back with `"global": true` and a null `zoneId` and `zoneName`, and listing a zone's events includes its establishment's global events.
 - A batch of shifts, events or assignments can hold at most 200 items (`BATCH_MAX_SIZE`). A longer list answers **400**.
 - An event with workers assigned to it can't be moved to another establishment.
 - Assignments are created **in batches**: `POST /api/worker-events` takes a list, so an owner can assign one worker to several events (or several workers at once) in one request. As with shifts, it's all or nothing, and the error names the failing item, for example `Assignment [2]: ...`.
 - A worker can only be assigned to an event once, including twice in the same batch.
-- A worker can only be assigned to an event in their own establishment, and only if one of their shifts covers it: the shift must be in the event's zone and running at the event's start time. A night shift that started the day before counts, so a Friday shift from 18:00 to 02:00 covers an event at 01:00 on Saturday.
-- If a worker's shift is edited or deleted and it no longer covers an event they are assigned to, they are unassigned from that event automatically. The same happens when an event is moved to a time or zone that the worker's shifts don't cover.
+- A worker can only be assigned to an event in their own establishment, and only if one of their shifts covers it: the shift must be in the event's zone (any zone, for a global event) and running at the event's start time. A night shift that started the day before counts, so a Friday shift from 18:00 to 02:00 covers an event at 01:00 on Saturday.
+- If a worker's shift is edited or deleted and it no longer covers an event they are assigned to, they are unassigned from that event automatically. The same happens when an event is moved to a time or zone that the worker's shifts don't cover, and when a zone is deleted and its shifts were what covered a global event.
 - Requests that arrive at the same time take turns: assigning workers to an event, moving or deleting that event, and changing the shifts of its workers. Each one sees what the one before it committed, so an assignment is always checked against the event's current time and zone.
 
 ## Time tracking
@@ -686,7 +687,7 @@ The API keeps only the facts, so the app words them in the reader's language: `t
 | `EVENT_CHANGED` | `{ "before": event, "after": event }` |
 | `EVENT_UNASSIGNED` | `{ "event": event, "reason": "EVENT_CANCELLED" \| "NO_COVERING_SHIFT" \| null }` |
 
-where a shift is `{ "date": "2030-05-10", "startTime": "18:00", "endTime": "02:00", "endsNextDay": true, "zone": "Bar" }` and an event `{ "title": "Wedding dinner", "dateTime": "2030-05-10T19:00", "zone": "Hall" }`.
+where a shift is `{ "date": "2030-05-10", "startTime": "18:00", "endTime": "02:00", "endsNextDay": true, "zone": "Bar" }` and an event `{ "title": "Wedding dinner", "dateTime": "2030-05-10T19:00", "zone": "Hall" }`, with `"zone": null` for a global event.
 
 | Endpoint | Answer |
 |---|---|
@@ -740,7 +741,7 @@ All endpoints are under `/api` and need a bearer token, except `POST /api/auth/l
 | Notifications | `/api/notifications` | The caller's in-app notifications, and marking them read (see [In-app notifications](#in-app-notifications)). |
 | Push subscriptions | `/api/push-subscriptions` | The caller's devices for push notifications (see [Push notifications](#push-notifications)). |
 | Worker shifts | `/api/worker-shifts` | `POST` takes a **list**. `POST /with-events` creates shifts and puts workers on events in one step. You can list shifts by owner, worker or zone. |
-| Events | `/api/events` | `POST` takes a **list**. You can list events by zone or establishment. |
+| Events | `/api/events` | `POST` takes a **list**. `POST /establishment/{id}` creates global events, in every zone of the establishment, and `PUT /{id}/global` makes one global. You can list events by zone (global ones included) or establishment. |
 | Worker events | `/api/worker-events` | `POST` takes a **list** of worker/event pairs. You can list assignments by worker, event or establishment. |
 | Time entries | `/api/time-entries` | Workers clock in and out; owners enter, clock out, correct and void entries. See below. |
 | Rates | `/api/workers/{workerId}/rates` | A worker's hourly rates. Owners and admins only. |
@@ -973,7 +974,8 @@ Flyway owns the schema. The scripts are in `src/main/resources/db/migration` and
 - `V19` adds `refresh_sessions`, one row per signed-in device holding the hashes of its current and previous refresh token, with RLS on. It only adds a sequence, a table and indexes, so it runs on a database that already has data.
 - `V20` adds `notifications`, the in-app list, with RLS on. It only adds a sequence, a table and indexes, so it runs on a database that already has data.
 - `V21` makes `notifications.id` an identity column instead of taking ids from `notifications_seq` in blocks of 50, so every change that writes a notice runs the same statements every time (a block ran out one notice in fifty and cost an extra query). The ids already used are kept.
-- Any schema change goes in a new script, `V22__what_it_does.sql`, `V23__...`. Never edit a script that has already run anywhere.
+- `V22` lets an event be global, in every zone of its establishment: `events` gets an `establishment_id`, filled in from each event's zone, and `zone_id` becomes nullable (null for a global event). It runs on a database that already has data.
+- Any schema change goes in a new script, `V23__what_it_does.sql`, `V24__...`. Never edit a script that has already run anywhere.
 
 ### Tests
 

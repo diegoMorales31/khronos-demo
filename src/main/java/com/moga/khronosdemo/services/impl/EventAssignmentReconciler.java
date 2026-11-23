@@ -62,7 +62,7 @@ public class EventAssignmentReconciler {
     private boolean isCovered(Worker worker, Event event) {
         return workerShiftRepository.existsShiftCoveringEvent(
                 worker.getUserId(),
-                event.getZone().getId(),
+                event.isGlobal() ? null : event.getZone().getId(),
                 event.getDateTime());
     }
 

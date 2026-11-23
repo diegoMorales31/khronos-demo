@@ -108,10 +108,10 @@ public class WorkerNotificationListener {
                 shift.zoneName());
     }
 
-    // "10/05/2030 19:00 · Wedding dinner · Hall"
+    // "10/05/2030 19:00 · Wedding dinner · Hall"; a global event has no zone to name
     private String eventLine(EventDetails event) {
-        return "%s %s · %s · %s".formatted(
-                event.dateTime().format(DATE), event.dateTime().format(TIME), event.title(), event.zoneName());
+        String line = "%s %s · %s".formatted(event.dateTime().format(DATE), event.dateTime().format(TIME), event.title());
+        return event.zoneName() != null ? line + " · " + event.zoneName() : line;
     }
 
     private static String pushLines(List<String> lines) {

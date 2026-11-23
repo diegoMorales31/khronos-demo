@@ -23,7 +23,12 @@ public class Event {
     private String description;
 
     @ManyToOne(fetch = FetchType.LAZY, optional = false)
-    @JoinColumn(name = "zone_id", nullable = false)
+    @JoinColumn(name = "establishment_id", nullable = false)
+    private Establishment establishment;
+
+    // Null for a global event, which takes place in every zone of the establishment
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "zone_id")
     private Zone zone;
 
     @OneToMany(mappedBy = "event", cascade = CascadeType.ALL, orphanRemoval = true)
@@ -38,6 +43,7 @@ public class Event {
         this.dateTime = dateTime;
         this.peopleNumber = peopleNumber;
         this.zone = zone;
+        this.establishment = zone.getEstablishment();
         this.description = description;
     }
 
@@ -90,7 +96,15 @@ public class Event {
     }
 
     public Establishment getEstablishment() {
-        return zone != null ? zone.getEstablishment() : null;
+        return establishment;
+    }
+
+    public void setEstablishment(Establishment establishment) {
+        this.establishment = establishment;
+    }
+
+    public boolean isGlobal() {
+        return zone == null;
     }
 
     public List<WorkerEvent> getWorkerEvents() {

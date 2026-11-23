@@ -8,6 +8,7 @@ public record EventResponseDTO(
         LocalDateTime dateTime,
         Long zoneId,
         String zoneName,
+        boolean global,
         Integer peopleNumber,
         Long establishmentId,
         String description

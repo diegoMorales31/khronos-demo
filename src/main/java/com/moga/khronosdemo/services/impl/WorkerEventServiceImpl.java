@@ -113,9 +113,12 @@ public class WorkerEventServiceImpl implements WorkerEventService {
         LocalTime eventTime = event.getDateTime().toLocalTime();
 
         // A shift from the day before that runs past midnight can cover an event in the early hours
-        if (!workerShiftRepository.existsShiftCoveringEvent(worker.getUserId(), event.getZone().getId(), event.getDateTime())) {
-            throw new BusinessRuleException("The worker has no shift in zone '" + event.getZone().getName()
-                    + "' on " + eventDate + " that has started by " + eventTime + " and is still running");
+        // A global event takes place in every zone, so a shift in any of them covers it
+        Long zoneId = event.isGlobal() ? null : event.getZone().getId();
+        if (!workerShiftRepository.existsShiftCoveringEvent(worker.getUserId(), zoneId, event.getDateTime())) {
+            String where = event.isGlobal() ? "" : " in zone '" + event.getZone().getName() + "'";
+            throw new BusinessRuleException("The worker has no shift" + where
+                    + " on " + eventDate + " that has started by " + eventTime + " and is still running");
         }
 
     }

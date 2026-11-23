@@ -35,6 +35,11 @@ public class Establishment {
     @OneToMany(mappedBy = "establishment", cascade = CascadeType.ALL, orphanRemoval = true)
     private List<Worker> workers = new ArrayList<>();
 
+    // Every event of the establishment, global or in a zone. Deleting the establishment deletes the
+    // global ones through here; those in a zone go with their zone too, and are deleted only once.
+    @OneToMany(mappedBy = "establishment", cascade = CascadeType.REMOVE)
+    private List<Event> events = new ArrayList<>();
+
     public Establishment() {
     }
 

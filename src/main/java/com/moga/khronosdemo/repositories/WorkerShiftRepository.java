@@ -60,11 +60,12 @@ public interface WorkerShiftRepository extends JpaRepository<WorkerShift, Long> 
                                                  @Param("to") LocalDate to);
 
     // The event's local date-time must fall inside the shift's real interval [start, end), so an
-    // event at 01:00 on Saturday is covered by a Friday shift from 18:00 to 02:00.
+    // event at 01:00 on Saturday is covered by a Friday shift from 18:00 to 02:00. A null zoneId is a
+    // global event, which a shift in any zone covers (a worker only has shifts in their establishment).
     @Query("""
             select count(s) > 0 from WorkerShift s
             where s.worker.userId = :workerId
-              and s.zone.id = :zoneId
+              and (:zoneId is null or s.zone.id = :zoneId)
               and s.startsAt <= :eventTime
               and s.endsAt > :eventTime
             """)
