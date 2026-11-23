@@ -75,14 +75,14 @@ class ReportCsvTests extends IntegrationTest {
                 .andReturn();
 
         List<String> lines = lines(result);
-        assertEquals("ID trabajador;Nombre;Apellidos;Activo;Minutos planificados;Minutos trabajados;Diferencia (min);"
+        assertEquals("Nombre;Apellidos;Activo;Minutos planificados;Minutos trabajados;Diferencia (min);"
                 + "Turnos;Fichajes;Retrasos;Turnos sin fichar;Fichajes sin turno;Fichajes abiertos;"
                 + "Tarifa actual (EUR/h);Coste planificado (EUR);Coste real (EUR)", lines.get(0));
         // Rows go by first name, and '=' sorts before letters
-        assertEquals(mallory.getUserId() + ";\"'=HYPERLINK(\"\"http://evil.test\"\")\";'@SUM(A1);Sí;0;0;0;0;1;0;0;1;1;;;",
+        assertEquals("\"'=HYPERLINK(\"\"http://evil.test\"\")\";'@SUM(A1);Sí;0;0;0;0;1;0;0;1;1;;;",
                 lines.get(1));
         // 480 planned and 450 worked minutes at 12.50 EUR/h; a negative difference stays a plain number
-        assertEquals(ana.getUserId() + ";Ana María;\"García; \"\"la jefa\"\"\";Sí;480;450;-30;1;1;1;0;0;0;12,50;100,00;93,75",
+        assertEquals("Ana María;\"García; \"\"la jefa\"\"\";Sí;480;450;-30;1;1;1;0;0;0;12,50;100,00;93,75",
                 lines.get(2));
         assertEquals(3, lines.size());
     }

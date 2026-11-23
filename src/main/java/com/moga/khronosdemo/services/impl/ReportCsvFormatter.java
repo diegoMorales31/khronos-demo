@@ -42,7 +42,7 @@ final class ReportCsvFormatter {
     private static final DateTimeFormatter DATE_TIME = DateTimeFormatter.ofPattern("dd/MM/yyyy HH:mm");
 
     private static final String[] HOURS_HEADER = {
-            "ID trabajador", "Nombre", "Apellidos", "Activo", "Minutos planificados", "Minutos trabajados",
+            "Nombre", "Apellidos", "Activo", "Minutos planificados", "Minutos trabajados",
             "Diferencia (min)", "Turnos", "Fichajes", "Retrasos", "Turnos sin fichar", "Fichajes sin turno",
             "Fichajes abiertos", "Tarifa actual (EUR/h)", "Coste planificado (EUR)", "Coste real (EUR)"
     };
@@ -95,7 +95,6 @@ final class ReportCsvFormatter {
         CsvWriter csv = new CsvWriter().row(HOURS_HEADER);
         for (WorkerHoursResponseDTO worker : report.workers()) {
             csv.row(
-                    String.valueOf(worker.workerId()),
                     text(worker.firstName()),
                     text(worker.lastName()),
                     yesNo(worker.isActive()),

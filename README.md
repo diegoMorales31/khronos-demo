@@ -277,7 +277,7 @@ A cost is each day's minutes times the rate in force that day, in euros rounded 
 
 ### CSV exports
 
-`hours.csv` has the columns of the hours report, one row per worker. `time-entries.csv` is the time-tracking record: one row per entry with the person, business day, clock-in, clock-out, break, hours worked, who entered it, whether it was corrected and its status; it leaves out voided entries unless `includeVoided=true`.
+`hours.csv` has the columns of the hours report, one row per worker, without the worker's id: each person is named by first name and last names. `time-entries.csv` is the time-tracking record: one row per entry with the person, business day, clock-in, clock-out, break, hours worked, who entered it, whether it was corrected and its status; it leaves out voided entries unless `includeVoided=true`.
 
 The files open directly in a spreadsheet set to Spanish: UTF-8 with a byte order mark, `;` between cells, Spanish headers, dates as `dd/MM/yyyy`, times in the establishment's time zone and amounts with a decimal comma. A cell typed by a user that starts with `=`, `+`, `-` or `@` gets a leading `'`, so a spreadsheet won't run it as a formula.
 
