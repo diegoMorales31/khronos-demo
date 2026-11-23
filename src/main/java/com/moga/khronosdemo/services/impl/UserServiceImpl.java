@@ -35,6 +35,8 @@ import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
 
+import static org.springframework.util.StringUtils.hasText;
+
 @Service
 @Transactional
 public class UserServiceImpl implements UserService {
@@ -98,7 +100,7 @@ public class UserServiceImpl implements UserService {
             throw new BusinessRuleException("Username already in use");
         }
 
-        if (userRepository.existsByEmail(request.email())) {
+        if (hasText(request.email()) && userRepository.existsByEmail(request.email().trim())) {
             throw new BusinessRuleException("Email already in use");
         }
 
@@ -140,7 +142,7 @@ public class UserServiceImpl implements UserService {
         if (userRepository.existsByUsernameAndIdNot(request.username(), id)) {
             throw new BusinessRuleException("Username already in use");
         }
-        if (userRepository.existsByEmailAndIdNot(request.email(), id)) {
+        if (hasText(request.email()) && userRepository.existsByEmailAndIdNot(request.email().trim(), id)) {
             throw new BusinessRuleException("Email already in use");
         }
         if (request.phoneNumber() != null && userRepository.existsByPhoneNumberAndIdNot(request.phoneNumber(), id)) {

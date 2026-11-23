@@ -44,7 +44,7 @@ public class UserMapper {
         user.setFirstName(request.firstName());
         user.setLastName(request.lastName());
         user.setPhoneNumber(request.phoneNumber());
-        user.setEmail(request.email());
+        user.setEmail(emailOrNull(request.email()));
         return user;
     }
 
@@ -53,6 +53,11 @@ public class UserMapper {
         user.setFirstName(request.firstName());
         user.setLastName(request.lastName());
         user.setPhoneNumber(request.phoneNumber());
-        user.setEmail(request.email());
+        user.setEmail(emailOrNull(request.email()));
+    }
+
+    // The email is optional: blank means none, stored as null so the unique constraint ignores it
+    private static String emailOrNull(String email) {
+        return email == null || email.isBlank() ? null : email.trim();
     }
 }

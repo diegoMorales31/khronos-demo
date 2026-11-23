@@ -22,7 +22,8 @@ public record UserRequestDTO(
         @Pattern(regexp = "^\\+?[0-9 ]{6,20}$", message = "{khronos.validation.phone}")
         String phoneNumber,
 
-        @NotBlank @Email @Size(max = 255)
+        // Optional: a blank one is saved as none
+        @Email @Size(max = 255)
         String email
 ) {
 }

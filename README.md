@@ -32,7 +32,7 @@ And it keeps the inventory of drinks and supplies: suppliers, products, a stock 
 
 | Entity | What it represents |
 |---|---|
-| **User** | An account that can log in. It has a username, password, name, email, optional phone number, a **role** and who created it. Owners also have a **plan** (see [Plans](#plans)). |
+| **User** | An account that can log in. It has a username, password, name, an optional email and phone number, a **role** and who created it. Owners also have a **plan** (see [Plans](#plans)). |
 | **Establishment** | A venue, with a name, a unique address and a time zone (`Europe/Madrid` by default). Each one belongs to one user with the `OWNER` role. |
 | **Zone** | An area inside an establishment. Zone names are unique within their establishment. |
 | **Worker** | A user with the `WORKER` role who works at one establishment. The worker shares its ID with its user, and it can be marked active or inactive. |
@@ -158,7 +158,7 @@ Only a platform admin can create users, so the first one is created when the app
 These rules are enforced in the service layer. Breaking one returns **409 Conflict** with a message explaining why.
 
 **Users**
-- Usernames, emails and phone numbers must be unique.
+- Usernames, emails and phone numbers must be unique. Email and phone are optional: a user can be created (or edited) without them, and an empty email is stored as none.
 - Passwords need at least 8 characters and at most 72 bytes (BCrypt's limit; accented letters and emoji take more than one byte). Longer ones answer **400**.
 - A platform admin's password needs at least 16 characters, when the admin is created and when they change it, because that account reaches every business. A shorter one answers **400** with the error on `password` or `newPassword`.
 - To change a password, the user must send their current password.
@@ -975,7 +975,8 @@ Flyway owns the schema. The scripts are in `src/main/resources/db/migration` and
 - `V20` adds `notifications`, the in-app list, with RLS on. It only adds a sequence, a table and indexes, so it runs on a database that already has data.
 - `V21` makes `notifications.id` an identity column instead of taking ids from `notifications_seq` in blocks of 50, so every change that writes a notice runs the same statements every time (a block ran out one notice in fifty and cost an extra query). The ids already used are kept.
 - `V22` lets an event be global, in every zone of its establishment: `events` gets an `establishment_id`, filled in from each event's zone, and `zone_id` becomes nullable (null for a global event). It runs on a database that already has data.
-- Any schema change goes in a new script, `V23__what_it_does.sql`, `V24__...`. Never edit a script that has already run anywhere.
+- `V23` makes `users.email` nullable, so a user (an owner's worker, typically) can have no email. The unique constraint stays; PostgreSQL lets any number of rows have none. It runs on a database that already has data.
+- Any schema change goes in a new script, `V24__what_it_does.sql`, `V25__...`. Never edit a script that has already run anywhere.
 
 ### Tests
 
