@@ -21,7 +21,7 @@ class NotificationDeliveryTests {
     private static final Recipient LUCIA = new Recipient(7L);
 
     private static ShiftDetails shift(int day, int startHour, int endHour, String zone) {
-        return new ShiftDetails(LocalDate.of(2030, 5, day), LocalTime.of(startHour, 0), LocalTime.of(endHour, 0), zone);
+        return new ShiftDetails(LocalDate.of(2030, 5, day), LocalTime.of(startHour, 0), LocalTime.of(endHour, 0), zone, null);
     }
 
     private static EventDetails event(String title, int day, int hour, String description) {
@@ -89,6 +89,18 @@ class NotificationDeliveryTests {
                 List.of()));
 
         assertEquals("10/05/2030 · 09:00 - 13:00 · Bar\n11/05/2030 · 09:00 - 13:00 · Bar\nand 2 more", onlyPush(pushService).body());
+    }
+
+    @Test
+    void aChangeOfNotesIsPushedWithTheNewNotes() {
+        PushService pushService = mock(PushService.class);
+        ShiftDetails before = shift(10, 18, 23, "Bar");
+        ShiftDetails after = new ShiftDetails(before.date(), before.startTime(), before.endTime(), "Bar", "Open the terrace");
+        new WorkerNotificationListener(pushService).onShiftChanged(new ShiftChangedNotification(LUCIA, before, after));
+
+        PushMessage push = onlyPush(pushService);
+        assertEquals("Your shift on 10/05/2030 has changed", push.title());
+        assertEquals("Now: 10/05/2030 · 18:00 - 23:00 · Bar\nNotes: Open the terrace", push.body());
     }
 
     @Test

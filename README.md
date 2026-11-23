@@ -662,7 +662,7 @@ Workers are notified whenever their schedule changes, in the app's list of notif
 | Trigger | Notification |
 |---|---|
 | Shifts are created for them | **One notification per worker per request**, with all their new shifts by start time, one line each with date, hours and zone: "New shift on dd/MM/yyyy" for one, "You have N new shifts" for several. A night shift shows its end as `02:00 (+1)` |
-| One of their shifts is edited | Shift changed, with before and after |
+| One of their shifts is edited, its notes included | Shift changed, with before and after. When the notes changed, the push adds them ("Notes: …", or "Notes removed"); an edit of only the notes is told too, and doesn't recheck the events the shift covers |
 | One of their shifts is deleted, or moved to another worker | Shift cancelled (the new worker gets a new-shift notification) |
 | They are assigned to events | **One notification per worker per request**, with all their events by date: "You have been assigned to <title>" for one, "You have been assigned to N events" for several |
 | Shifts and events are given to them together (`POST /api/worker-shifts/with-events`) | **One notification per worker** with both, their new shifts and their events: "You have 1 new shift and 2 events" |
@@ -689,7 +689,7 @@ The API keeps only the facts, so the app words them in the reader's language: `t
 | `EVENT_UNASSIGNED` | `{ "event": event, "reason": "EVENT_CANCELLED" \| "NO_COVERING_SHIFT" \| null }` |
 | `EVENT_ANNOUNCED` | `{ "events": [event] }`, by date: global events, told to every active worker of the establishment |
 
-where a shift is `{ "date": "2030-05-10", "startTime": "18:00", "endTime": "02:00", "endsNextDay": true, "zone": "Bar" }` and an event `{ "title": "Wedding dinner", "dateTime": "2030-05-10T19:00", "zone": "Hall" }`, with `"zone": null` for a global event.
+where a shift is `{ "date": "2030-05-10", "startTime": "18:00", "endTime": "02:00", "endsNextDay": true, "zone": "Bar", "notes": "Open the terrace" }` (`notes` null when there are none, and missing from notices written before shifts had notes) and an event `{ "title": "Wedding dinner", "dateTime": "2030-05-10T19:00", "zone": "Hall" }`, with `"zone": null` for a global event.
 
 | Endpoint | Answer |
 |---|---|

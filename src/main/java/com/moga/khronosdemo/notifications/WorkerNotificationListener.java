@@ -11,6 +11,7 @@ import org.springframework.transaction.event.TransactionalEventListener;
 import java.time.format.DateTimeFormatter;
 import java.util.Comparator;
 import java.util.List;
+import java.util.Objects;
 import java.util.stream.Stream;
 
 /**
@@ -56,7 +57,7 @@ public class WorkerNotificationListener {
     public void onShiftChanged(ShiftChangedNotification notification) {
         push(notification.recipient(),
                 "Your shift on " + notification.before().date().format(DATE) + " has changed",
-                "Now: " + shiftLine(notification.after()));
+                "Now: " + shiftLine(notification.after()) + notesLine(notification.before(), notification.after()));
     }
 
     @Async
@@ -126,6 +127,14 @@ public class WorkerNotificationListener {
     private String eventLine(EventDetails event) {
         String line = "%s %s · %s".formatted(event.dateTime().format(DATE), event.dateTime().format(TIME), event.title());
         return event.zoneName() != null ? line + " · " + event.zoneName() : line;
+    }
+
+    // "\nNotes: Open the terrace" when the notes changed, "\nNotes removed" when they are gone, else nothing
+    private static String notesLine(ShiftDetails before, ShiftDetails after) {
+        if (Objects.equals(before.notes(), after.notes())) {
+            return "";
+        }
+        return after.notes() != null ? "\nNotes: " + after.notes() : "\nNotes removed";
     }
 
     private static String pushLines(List<String> lines) {

@@ -75,14 +75,17 @@ public class InboxNotificationWriter {
         notificationService.record(recipient.userId(), type, data);
     }
 
-    // { date: "2030-05-10", startTime: "18:00", endTime: "02:00", endsNextDay: true, zone: "Bar" }
+    // { date: "2030-05-10", startTime: "18:00", endTime: "02:00", endsNextDay: true, zone: "Bar", notes: null };
+    // notes is null when the shift has none, so a HashMap, which takes a null value
     private static Map<String, Object> shift(ShiftDetails shift) {
-        return Map.of(
-                "date", shift.date().toString(),
-                "startTime", shift.startTime().format(DateTimeFormatter.ofPattern("HH:mm")),
-                "endTime", shift.endTime().format(DateTimeFormatter.ofPattern("HH:mm")),
-                "endsNextDay", shift.endsNextDay(),
-                "zone", shift.zoneName());
+        Map<String, Object> data = new HashMap<>();
+        data.put("date", shift.date().toString());
+        data.put("startTime", shift.startTime().format(DateTimeFormatter.ofPattern("HH:mm")));
+        data.put("endTime", shift.endTime().format(DateTimeFormatter.ofPattern("HH:mm")));
+        data.put("endsNextDay", shift.endsNextDay());
+        data.put("zone", shift.zoneName());
+        data.put("notes", shift.notes());
+        return data;
     }
 
     // { title: "Wedding dinner", dateTime: "2030-05-10T19:00", zone: "Hall" }, in the establishment's local time;
