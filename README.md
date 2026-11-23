@@ -36,7 +36,7 @@ And it keeps the inventory of drinks and supplies: suppliers, products, a stock 
 | **Establishment** | A venue, with a name, a unique address and a time zone (`Europe/Madrid` by default). Each one belongs to one user with the `OWNER` role. |
 | **Zone** | An area inside an establishment. Zone names are unique within their establishment. |
 | **Worker** | A user with the `WORKER` role who works at one establishment. The worker shares its ID with its user, and it can be marked active or inactive. |
-| **WorkerShift** | A block of time a worker spends in a zone: a date, a start time and an end time. It can run past midnight. |
+| **WorkerShift** | A block of time a worker spends in a zone: a date, a start time and an end time. It can run past midnight. It can carry optional **notes** from the owner (up to 500 characters), which the worker sees with the shift. |
 | **Event** | Something scheduled in a zone at a specific date and time, with a title, an expected number of people and a description. A **global** event has no zone: it takes place in every zone of its establishment. |
 | **WorkerEvent** | The assignment of a worker to an event. |
 | **WorkerRate** | What a worker costs per hour, in euros, from a given day. |
@@ -210,7 +210,7 @@ Clock-ins and clock-outs are stored as UTC instants and returned as ISO-8601 wit
 
 ### Night shifts and the business day
 
-The shift request did not change: `{ workerId, zoneId, date, startTime, endTime }`. `date` is the **business day**, the day the shift starts. When `endTime` is not after `startTime` the shift ends the next day, so `{ "date": "2026-11-20", "startTime": "18:00", "endTime": "02:00" }` runs until 02:00 on the 21st. Shift responses add `endsNextDay` (true for that shift) and `durationMinutes` (480). Emails show such a shift as `18:00 - 02:00 (+1)`.
+The shift request did not change: `{ workerId, zoneId, date, startTime, endTime }`, plus the optional `notes` (up to 500 characters; blank is saved as none, and responses carry it, `null` when there are none). `date` is the **business day**, the day the shift starts. When `endTime` is not after `startTime` the shift ends the next day, so `{ "date": "2026-11-20", "startTime": "18:00", "endTime": "02:00" }` runs until 02:00 on the 21st. Shift responses add `endsNextDay` (true for that shift) and `durationMinutes` (480). Emails show such a shift as `18:00 - 02:00 (+1)`.
 
 - A shift can't last zero minutes or more than 16 hours (**409**).
 - Overlaps and event coverage compare the real interval, so shifts and events on neighbouring days are checked against each other.
@@ -978,7 +978,8 @@ Flyway owns the schema. The scripts are in `src/main/resources/db/migration` and
 - `V21` makes `notifications.id` an identity column instead of taking ids from `notifications_seq` in blocks of 50, so every change that writes a notice runs the same statements every time (a block ran out one notice in fifty and cost an extra query). The ids already used are kept.
 - `V22` lets an event be global, in every zone of its establishment: `events` gets an `establishment_id`, filled in from each event's zone, and `zone_id` becomes nullable (null for a global event). It runs on a database that already has data.
 - `V23` makes `users.email` nullable, so a user (an owner's worker, typically) can have no email. The unique constraint stays; PostgreSQL lets any number of rows have none. It runs on a database that already has data.
-- Any schema change goes in a new script, `V24__what_it_does.sql`, `V25__...`. Never edit a script that has already run anywhere.
+- `V24` adds the optional `notes` column (`varchar(500)`) to `worker_shifts`. It only adds a nullable column, so it runs on a database that already has data.
+- Any schema change goes in a new script, `V25__what_it_does.sql`, `V26__...`. Never edit a script that has already run anywhere.
 
 ### Tests
 

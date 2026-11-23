@@ -28,6 +28,10 @@ public class WorkerShift {
     private LocalTime startTime;
     private LocalTime endTime;
 
+    // Optional instructions from the owner for this shift, shown to the worker
+    @Column(length = 500)
+    private String notes;
+
     // The real interval as local date-times, computed by PostgreSQL from the three fields above
     // (see V5__shift_intervals.sql). Only the overlap and coverage queries read them; Java code uses
     // getStartDateTime() and getEndDateTime(), which are always up to date.
@@ -94,6 +98,14 @@ public class WorkerShift {
 
     public void setEndTime(LocalTime endTime) {
         this.endTime = endTime;
+    }
+
+    public String getNotes() {
+        return notes;
+    }
+
+    public void setNotes(String notes) {
+        this.notes = notes;
     }
 
     public Zone getZone() {

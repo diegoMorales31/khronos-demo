@@ -330,6 +330,6 @@ class ScheduleLockingTests extends IntegrationTest {
     }
 
     private WorkerShiftRequestDTO shift(Worker worker, String start, String end) {
-        return new WorkerShiftRequestDTO(worker.getUserId(), DAY, LocalTime.parse(start), LocalTime.parse(end), zone.getId());
+        return new WorkerShiftRequestDTO(worker.getUserId(), DAY, LocalTime.parse(start), LocalTime.parse(end), zone.getId(), null);
     }
 }

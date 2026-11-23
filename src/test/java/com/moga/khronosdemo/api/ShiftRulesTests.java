@@ -11,6 +11,7 @@ import org.junit.jupiter.api.Test;
 import java.time.LocalDate;
 
 import static org.hamcrest.Matchers.hasSize;
+import static org.hamcrest.Matchers.nullValue;
 import static org.hamcrest.Matchers.startsWith;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -48,6 +49,27 @@ class ShiftRulesTests extends IntegrationTest {
                 .andExpect(jsonPath("$[1].startTime").value("13:00:00"));
 
         assertEquals(3, workerShiftRepository.count());
+    }
+
+    @Test
+    void keepsTheNotesOfAShiftAndSavesBlankOnesAsNone() throws Exception {
+        mockMvc.perform(postJson("/api/worker-shifts", """
+                        [
+                          { "workerId": %1$d, "zoneId": %3$d, "date": "2030-05-10", "startTime": "09:00", "endTime": "13:00",
+                            "notes": "  Open the terrace and set up the bar  " },
+                          { "workerId": %2$d, "zoneId": %3$d, "date": "2030-05-10", "startTime": "09:00", "endTime": "13:00",
+                            "notes": "   " }
+                        ]
+                        """.formatted(worker.getUserId(), colleague.getUserId(), zone.getId())).with(as(owner)))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$[0].notes").value("Open the terrace and set up the bar"))
+                .andExpect(jsonPath("$[1].notes").value(nullValue()));
+
+        mockMvc.perform(postJson("/api/worker-shifts", """
+                        [ { "workerId": %d, "zoneId": %d, "date": "2030-05-11", "startTime": "09:00", "endTime": "13:00",
+                            "notes": "%s" } ]
+                        """.formatted(worker.getUserId(), zone.getId(), "x".repeat(501))).with(as(owner)))
+                .andExpect(status().isBadRequest());
     }
 
     @Test
