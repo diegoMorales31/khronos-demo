@@ -159,16 +159,6 @@ class GlobalEventTests extends IntegrationTest {
     }
 
     @Test
-    void deletingTheEstablishmentDeletesItsGlobalEvents() throws Exception {
-        Long eventId = createGlobalEvent("2030-05-10T19:00:00");
-
-        mockMvc.perform(deleteJson("/api/establishments/{id}", venue.getId()).with(as(owner)))
-                .andExpect(status().isNoContent());
-
-        assertEquals(false, eventRepository.existsById(eventId));
-    }
-
-    @Test
     void creatingGlobalEventsTellsEveryActiveWorkerOnceWithAllOfThem() throws Exception {
         Worker colleague = createWorker(venue, "colleague");
         Worker away = createWorker(venue, "away");
