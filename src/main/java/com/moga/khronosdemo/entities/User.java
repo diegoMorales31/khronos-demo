@@ -31,7 +31,8 @@ public class User {
     @Column(unique = true)
     private String phoneNumber;
 
-    @Column(nullable = false, unique = true)
+    // Optional; null when the user has none. Unique among those that have one
+    @Column(unique = true)
     private String email;
 
     @Enumerated(EnumType.STRING)

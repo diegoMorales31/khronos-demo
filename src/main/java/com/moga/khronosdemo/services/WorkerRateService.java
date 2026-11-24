@@ -11,5 +11,7 @@ public interface WorkerRateService {
 
     WorkerRateResponseDTO create(Long workerId, WorkerRateRequestDTO request);
 
+    WorkerRateResponseDTO update(Long workerId, Long rateId, WorkerRateRequestDTO request);
+
     void delete(Long workerId, Long rateId);
 }

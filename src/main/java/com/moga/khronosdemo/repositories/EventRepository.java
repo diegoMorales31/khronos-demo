@@ -14,11 +14,13 @@ import java.util.Optional;
 
 public interface EventRepository extends JpaRepository<Event, Long> {
 
+    // The zone's events and the establishment's global events, which take place in every zone.
     // The zone is fetched with the event because the response includes its name.
     // A null bound leaves that side of the range open; the casts give PostgreSQL its type.
     @Query("""
-            select e from Event e join fetch e.zone z
-            where z.id = :zoneId
+            select e from Event e left join fetch e.zone z
+            where (z.id = :zoneId
+                   or z is null and e.establishment = (select zz.establishment from Zone zz where zz.id = :zoneId))
               and (cast(:from as LocalDateTime) is null or e.dateTime >= :from)
               and (cast(:until as LocalDateTime) is null or e.dateTime < :until)
             order by e.dateTime, e.id
@@ -28,8 +30,8 @@ public interface EventRepository extends JpaRepository<Event, Long> {
                            @Param("until") LocalDateTime until);
 
     @Query("""
-            select e from Event e join fetch e.zone z
-            where z.establishment.id = :establishmentId
+            select e from Event e left join fetch e.zone z
+            where e.establishment.id = :establishmentId
               and (cast(:from as LocalDateTime) is null or e.dateTime >= :from)
               and (cast(:until as LocalDateTime) is null or e.dateTime < :until)
             order by e.dateTime, e.id

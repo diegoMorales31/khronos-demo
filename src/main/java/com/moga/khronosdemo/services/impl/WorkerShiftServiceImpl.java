@@ -57,8 +57,8 @@ public class WorkerShiftServiceImpl implements WorkerShiftService {
     public List<WorkerShiftResponseDTO> create(List<WorkerShiftRequestDTO> requests) {
         AssignmentBatch notifications = new AssignmentBatch();
         List<WorkerShiftResponseDTO> created = create(requests, notifications);
-        // One email per worker listing all their new shifts. Published inside the transaction, so if any
-        // shift of the batch is rejected nothing is committed and no email is sent
+        // One notification per worker listing all their new shifts. Published inside the transaction, so if any
+        // shift of the batch is rejected nothing is committed and nobody is notified
         notifications.publish(eventPublisher);
         return created;
     }
@@ -158,9 +158,12 @@ public class WorkerShiftServiceImpl implements WorkerShiftService {
             eventPublisher.publishEvent(new ShiftCancelledNotification(Recipient.of(previousWorker), before));
             eventPublisher.publishEvent(new AssignmentsNotification(Recipient.of(worker), List.of(after), List.of()));
             assignmentReconciler.unassignUncoveredEvents(previousWorker, before, null);
-        } else if (!before.equals(after)) {
+        } else if (!before.sameTimeAndPlace(after)) {
             eventPublisher.publishEvent(new ShiftChangedNotification(Recipient.of(worker), before, after));
             assignmentReconciler.unassignUncoveredEvents(worker, before, after);
+        } else if (!before.equals(after)) {
+            // Only the notes changed: the worker is told, and the events the shift covers stay as they are
+            eventPublisher.publishEvent(new ShiftChangedNotification(Recipient.of(worker), before, after));
         }
 
         return workerShiftMapper.toResponse(workerShift);

@@ -19,7 +19,6 @@ And it keeps the inventory of drinks and supplies: suppliers, products, a stock 
 | Database | PostgreSQL (Supabase in production) |
 | Migrations | Flyway |
 | Auth | JWT bearer tokens (HS256), valid for 1 hour, stateless |
-| Email | Resend |
 | Docs | springdoc OpenAPI / Swagger UI |
 | Build | Maven (wrapper included), Docker |
 | CI | GitHub Actions: the tests run against PostgreSQL on every push and pull request |
@@ -33,12 +32,12 @@ And it keeps the inventory of drinks and supplies: suppliers, products, a stock 
 
 | Entity | What it represents |
 |---|---|
-| **User** | An account that can log in. It has a username, password, name, email, optional phone number, a **role** and who created it. Owners also have a **plan** (see [Plans](#plans)). |
+| **User** | An account that can log in. It has a username, password, name, an optional email and phone number, a **role** and who created it. Owners also have a **plan** (see [Plans](#plans)). |
 | **Establishment** | A venue, with a name, a unique address and a time zone (`Europe/Madrid` by default). Each one belongs to one user with the `OWNER` role. |
 | **Zone** | An area inside an establishment. Zone names are unique within their establishment. |
 | **Worker** | A user with the `WORKER` role who works at one establishment. The worker shares its ID with its user, and it can be marked active or inactive. |
-| **WorkerShift** | A block of time a worker spends in a zone: a date, a start time and an end time. It can run past midnight. |
-| **Event** | Something scheduled in a zone at a specific date and time, with a title, an expected number of people and a description. |
+| **WorkerShift** | A block of time a worker spends in a zone: a date, a start time and an end time. It can run past midnight. It can carry optional **notes** from the owner (up to 500 characters), which the worker sees with the shift. |
+| **Event** | Something scheduled in a zone at a specific date and time, with a title, an expected number of people and a description. A **global** event has no zone: it takes place in every zone of its establishment. |
 | **WorkerEvent** | The assignment of a worker to an event. |
 | **WorkerRate** | What a worker costs per hour, in euros, from a given day. |
 | **TimeEntry** | A clock-in and its clock-out, as recorded. Never deleted through the API, only corrected or voided. |
@@ -159,7 +158,7 @@ Only a platform admin can create users, so the first one is created when the app
 These rules are enforced in the service layer. Breaking one returns **409 Conflict** with a message explaining why.
 
 **Users**
-- Usernames, emails and phone numbers must be unique.
+- Usernames, emails and phone numbers must be unique. Email and phone are optional: a user can be created (or edited) without them, and an empty email is stored as none.
 - Passwords need at least 8 characters and at most 72 bytes (BCrypt's limit; accented letters and emoji take more than one byte). Longer ones answer **400**.
 - A platform admin's password needs at least 16 characters, when the admin is created and when they change it, because that account reaches every business. A shorter one answers **400** with the error on `password` or `newPassword`.
 - To change a password, the user must send their current password.
@@ -190,12 +189,13 @@ These rules are enforced in the service layer. Breaking one returns **409 Confli
 
 **Events and assignments**
 - Events are created **in batches**: `POST /api/events` takes a list, possibly across several zones. It's all or nothing: if one item is invalid or its zone doesn't exist, no events are saved.
+- **Global events** take place in every zone of an establishment. `POST /api/events/establishment/{establishmentId}` creates a batch of them, with the same fields as a zone's event but no `zoneId`. `PUT /api/events/{id}/global` makes an event global (or edits a global one), keeping it in its establishment; `PUT /api/events/{id}` with a `zoneId` puts it back in one zone. A global event comes back with `"global": true` and a null `zoneId` and `zoneName`, and listing a zone's events includes its establishment's global events.
 - A batch of shifts, events or assignments can hold at most 200 items (`BATCH_MAX_SIZE`). A longer list answers **400**.
 - An event with workers assigned to it can't be moved to another establishment.
 - Assignments are created **in batches**: `POST /api/worker-events` takes a list, so an owner can assign one worker to several events (or several workers at once) in one request. As with shifts, it's all or nothing, and the error names the failing item, for example `Assignment [2]: ...`.
 - A worker can only be assigned to an event once, including twice in the same batch.
-- A worker can only be assigned to an event in their own establishment, and only if one of their shifts covers it: the shift must be in the event's zone and running at the event's start time. A night shift that started the day before counts, so a Friday shift from 18:00 to 02:00 covers an event at 01:00 on Saturday.
-- If a worker's shift is edited or deleted and it no longer covers an event they are assigned to, they are unassigned from that event automatically. The same happens when an event is moved to a time or zone that the worker's shifts don't cover.
+- A worker can only be assigned to an event in their own establishment, and only if one of their shifts covers it: the shift must be in the event's zone (any zone, for a global event) and running at the event's start time. A night shift that started the day before counts, so a Friday shift from 18:00 to 02:00 covers an event at 01:00 on Saturday.
+- If a worker's shift is edited or deleted and it no longer covers an event they are assigned to, they are unassigned from that event automatically. The same happens when an event is moved to a time or zone that the worker's shifts don't cover, and when a zone is deleted and its shifts were what covered a global event.
 - Requests that arrive at the same time take turns: assigning workers to an event, moving or deleting that event, and changing the shifts of its workers. Each one sees what the one before it committed, so an assignment is always checked against the event's current time and zone.
 
 ## Time tracking
@@ -210,7 +210,7 @@ Clock-ins and clock-outs are stored as UTC instants and returned as ISO-8601 wit
 
 ### Night shifts and the business day
 
-The shift request did not change: `{ workerId, zoneId, date, startTime, endTime }`. `date` is the **business day**, the day the shift starts. When `endTime` is not after `startTime` the shift ends the next day, so `{ "date": "2026-11-20", "startTime": "18:00", "endTime": "02:00" }` runs until 02:00 on the 21st. Shift responses add `endsNextDay` (true for that shift) and `durationMinutes` (480). Emails show such a shift as `18:00 - 02:00 (+1)`.
+The shift request did not change: `{ workerId, zoneId, date, startTime, endTime }`, plus the optional `notes` (up to 500 characters; blank is saved as none, and responses carry it, `null` when there are none). `date` is the **business day**, the day the shift starts. When `endTime` is not after `startTime` the shift ends the next day, so `{ "date": "2026-11-20", "startTime": "18:00", "endTime": "02:00" }` runs until 02:00 on the 21st. Shift responses add `endsNextDay` (true for that shift) and `durationMinutes` (480). Emails show such a shift as `18:00 - 02:00 (+1)`.
 
 - A shift can't last zero minutes or more than 16 hours (**409**).
 - Overlaps and event coverage compare the real interval, so shifts and events on neighbouring days are checked against each other.
@@ -264,7 +264,7 @@ Manual entries and corrections answer **409** with one of: `Clock-in cannot be i
 
 ### Hourly rates
 
-A rate is what a worker costs per hour, in euros, from `effectiveFrom` on. A past rate is never edited: a pay change is a new rate from a later day, and a second rate for the same day answers **409** `The worker already has a rate effective from 2026-11-01`. The rate for a day is the one with the latest `effectiveFrom` on or before it. A rate can only be deleted before it takes effect, while its `effectiveFrom` is after today in the establishment's time zone: deleting one that is already in force would silently change the cost of days already worked, so it answers **409** `Cannot delete a rate that has already taken effect; add a new rate from the day the change applies instead`. Only the worker's owner or an admin can read or change rates.
+A rate is what a worker costs per hour, in euros, from `effectiveFrom` on. A pay change is a new rate from a later day, and a second rate for the same day answers **409** `The worker already has a rate effective from 2026-11-01`. The rate for a day is the one with the latest `effectiveFrom` on or before it. Any rate, past or in force, can be edited (`PUT`, its amount and its start day; moving it onto another rate's day answers the same **409**) or deleted. Costs are worked out from the rates on every read and never stored, so the change reprices the days the rate covers at once: after deleting the rate in force, its days fall back to the rate before it, and days before the first remaining rate have no cost. The worker's only rate cannot be deleted, since every cost would turn unknown: it answers **409** `Cannot delete the worker's only rate; edit it instead`. Edits and deletes leave no history. Only the worker's owner or an admin can read or change rates.
 
 ### Reports
 
@@ -277,7 +277,7 @@ A cost is each day's minutes times the rate in force that day, in euros rounded 
 
 ### CSV exports
 
-`hours.csv` has the columns of the hours report, one row per worker. `time-entries.csv` is the time-tracking record: one row per entry with the person, business day, clock-in, clock-out, break, hours worked, who entered it, whether it was corrected and its status; it leaves out voided entries unless `includeVoided=true`.
+`hours.csv` has the columns of the hours report, one row per worker, without the worker's id: each person is named by first name and last names. `time-entries.csv` is the time-tracking record: one row per entry with the person, business day, clock-in, clock-out, break, hours worked, who entered it, whether it was corrected and its status; it leaves out voided entries unless `includeVoided=true`.
 
 The files open directly in a spreadsheet set to Spanish: UTF-8 with a byte order mark, `;` between cells, Spanish headers, dates as `dd/MM/yyyy`, times in the establishment's time zone and amounts with a decimal comma. A cell typed by a user that starts with `=`, `+`, `-` or `@` gets a leading `'`, so a spreadsheet won't run it as a formula.
 
@@ -655,27 +655,28 @@ A movement and an order look like this:
 }
 ```
 
-## Email notifications
+## Notifications
 
-Workers get an email through [Resend](https://resend.com) whenever their schedule changes:
+Workers are notified whenever their schedule changes, in the app's list of notifications (see [In-app notifications](#in-app-notifications)) and, on the devices where they turned it on, by push (see [Push notifications](#push-notifications)). Nothing is emailed.
 
-| Trigger | Email |
+| Trigger | Notification |
 |---|---|
-| Shifts are created for them | **One email per worker per request**, listing all their new shifts by start time, one line each with date, hours and zone: "New shift on dd/MM/yyyy" for one, "You have N new shifts" for several. A night shift shows its end as `02:00 (+1)` |
-| One of their shifts is edited | Shift changed, showing before and after |
-| One of their shifts is deleted, or moved to another worker | Shift cancelled (the new worker gets a new-shift email) |
-| They are assigned to events | **One email per worker per request**, listing all their events by date: "You have been assigned to <title>" for one, "You have been assigned to N events" for several |
-| Shifts and events are given to them together (`POST /api/worker-shifts/with-events`) | **One email per worker** with two lists, their new shifts and their events: "You have 1 new shift and 2 events" |
-| An event they are assigned to is edited | Event changed, showing before and after |
+| Shifts are created for them | **One notification per worker per request**, with all their new shifts by start time, one line each with date, hours and zone: "New shift on dd/MM/yyyy" for one, "You have N new shifts" for several. A night shift shows its end as `02:00 (+1)` |
+| One of their shifts is edited, its notes included | Shift changed, with before and after. When the notes changed, the push adds them ("Notes: …", or "Notes removed"); an edit of only the notes is told too, and doesn't recheck the events the shift covers |
+| One of their shifts is deleted, or moved to another worker | Shift cancelled (the new worker gets a new-shift notification) |
+| They are assigned to events | **One notification per worker per request**, with all their events by date: "You have been assigned to <title>" for one, "You have been assigned to N events" for several |
+| Shifts and events are given to them together (`POST /api/worker-shifts/with-events`) | **One notification per worker** with both, their new shifts and their events: "You have 1 new shift and 2 events" |
+| An event they are assigned to is edited | Event changed, with before and after |
 | They are unassigned, the event or its zone is deleted, or their shift no longer covers the event | No longer assigned, with the reason |
+| The owner creates global events, or makes an event global | **Every active worker of the establishment**, assigned or not, gets **one notification per request** with all those events by date: "New event for everyone: <title>" for one, "N new events for everyone" for several. When an event is made global, the people already on it get only its *event changed* notification, not this one too. Editing an event that is already global tells only the people on it, like any other event; inactive workers are never told |
 
-Emails are sent asynchronously and only after the transaction commits, so a rejected request (for example, a batch of shifts where one fails) sends nothing. Grouping only covers what is created in the same request: shifts created in separate requests, and every change, cancellation or unassignment, still send one email each. A failed delivery never fails the API request: it is logged as a warning (recipient only, never the body). Every attempt, successful or not, is recorded in the `email_logs` table.
+A rejected request (for example, a batch of shifts where one fails) notifies nobody. Grouping only covers what is created in the same request: shifts created in separate requests, and every change, cancellation or unassignment, still make one notification each.
 
-Resend is configured with `RESEND_API_KEY` (required) and `RESEND_FROM` (optional, defaults to `Khronos <onboarding@resend.dev>`). Calls to Resend give up after `RESEND_CONNECT_TIMEOUT` (default `PT5S`) to connect and `RESEND_READ_TIMEOUT` (default `PT10S`) to answer.
+The `email_logs` table, from when notifications were emailed through Resend, is no longer written or read. It is left in the database so that a build from before this change still starts against it.
 
 ## In-app notifications
 
-Every notification above is also kept in the worker's list in the app (the **Avisos** page), with an unread count on the menu. Unlike the email and the push, the notice is written **in the same transaction** as the change, just before it commits (`InboxNotificationWriter`): a saved change always has its notice, and a rejected request has none.
+Every notification above is kept in the worker's list in the app (the **Avisos** page), with an unread count on the menu. Unlike the push, the notice is written **in the same transaction** as the change, just before it commits (`InboxNotificationWriter`): a saved change always has its notice, and a rejected request has none.
 
 The API keeps only the facts, so the app words them in the reader's language: `type` says what happened and `data` holds the details, in the venue's local time.
 
@@ -686,8 +687,9 @@ The API keeps only the facts, so the app words them in the reader's language: `t
 | `SHIFT_CANCELLED` | `{ "shift": shift }` |
 | `EVENT_CHANGED` | `{ "before": event, "after": event }` |
 | `EVENT_UNASSIGNED` | `{ "event": event, "reason": "EVENT_CANCELLED" \| "NO_COVERING_SHIFT" \| null }` |
+| `EVENT_ANNOUNCED` | `{ "events": [event] }`, by date: global events, told to every active worker of the establishment |
 
-where a shift is `{ "date": "2030-05-10", "startTime": "18:00", "endTime": "02:00", "endsNextDay": true, "zone": "Bar" }` and an event `{ "title": "Wedding dinner", "dateTime": "2030-05-10T19:00", "zone": "Hall" }`.
+where a shift is `{ "date": "2030-05-10", "startTime": "18:00", "endTime": "02:00", "endsNextDay": true, "zone": "Bar", "notes": "Open the terrace" }` (`notes` null when there are none, and missing from notices written before shifts had notes) and an event `{ "title": "Wedding dinner", "dateTime": "2030-05-10T19:00", "zone": "Hall" }`, with `"zone": null` for a global event.
 
 | Endpoint | Answer |
 |---|---|
@@ -700,7 +702,7 @@ Each user only sees and marks their own: someone else's id answers **404**, as i
 
 ## Push notifications
 
-Every email above also goes as a push notification to each device where the worker turned them on (the app's Account page, see the frontend README). Same title as the email, a few plain lines of text (a long list ends in "and N more"), and a tap opens the app on the worker's list of notifications. Push is sent right after the email, on the same notification thread, so it has the same guarantees: only after commit, nothing for a rejected request, and a failure never fails the request. A failed email still sends the push.
+Every notification above also goes as a push notification to each device where the worker turned them on (the app's Account page, see the frontend README): a title such as "You have 2 new shifts", a few plain lines of text (a long list ends in "and N more"), and a tap opens the app on the worker's list of notifications. The payload is `{ "title", "body", "url", "unread" }`: `unread` is the worker's unread count, the new notice included, which the app shows on its icon. Pushes are sent on another thread, only after the transaction commits, so a rejected request pushes nothing and a slow or failing push service never holds up or fails the request: a failure is logged as a warning.
 
 It is standard [Web Push](https://web.dev/articles/push-notifications-overview): the browser gives the app an endpoint on its push service (Google's for Chrome and Android, Apple's for Safari, Mozilla's, Microsoft's) and two keys; the API encrypts each message for that device (RFC 8291) and signs the request with its VAPID key (RFC 8292). Both are done with the JDK alone, in `notifications/WebPushCrypto` (checked against the RFC's own example), and `notifications/WebPushClient` posts the message.
 
@@ -717,7 +719,7 @@ Rules:
 - At most 10 devices per user; registering one more drops the oldest.
 - Messages are kept by the push service for a phone that is off for `PUSH_TTL` (default one day). Calls to a push service give up after `PUSH_CONNECT_TIMEOUT` and `PUSH_READ_TIMEOUT` (`PT5S`, `PT10S`).
 
-**Setting it up.** Push is off until both VAPID keys are set; without them only emails go out and the app says notifications aren't available. Generate the pair once:
+**Setting it up.** Push is off until both VAPID keys are set; without them workers only see the in-app list, and the app says push notifications aren't available. Generate the pair once:
 
 ```bash
 npx web-push generate-vapid-keys
@@ -725,7 +727,7 @@ npx web-push generate-vapid-keys
 
 and set `PUSH_VAPID_PUBLIC_KEY`, `PUSH_VAPID_PRIVATE_KEY` and `PUSH_VAPID_SUBJECT` (a `mailto:` or `https:` contact the push services can reach). Keep the pair: changing it stops every device's notifications until each worker turns them on again. Keys that are set but invalid, or that don't belong together, stop the application at startup. Browsers only allow push on HTTPS, so it needs the app and the API deployed (or `localhost` in development).
 
-Workers' text is in English, as the emails are.
+The push text is in English; the in-app list is worded by the app in the reader's language.
 
 ## API overview
 
@@ -741,7 +743,7 @@ All endpoints are under `/api` and need a bearer token, except `POST /api/auth/l
 | Notifications | `/api/notifications` | The caller's in-app notifications, and marking them read (see [In-app notifications](#in-app-notifications)). |
 | Push subscriptions | `/api/push-subscriptions` | The caller's devices for push notifications (see [Push notifications](#push-notifications)). |
 | Worker shifts | `/api/worker-shifts` | `POST` takes a **list**. `POST /with-events` creates shifts and puts workers on events in one step. You can list shifts by owner, worker or zone. |
-| Events | `/api/events` | `POST` takes a **list**. You can list events by zone or establishment. |
+| Events | `/api/events` | `POST` takes a **list**. `POST /establishment/{id}` creates global events, in every zone of the establishment, and `PUT /{id}/global` makes one global. You can list events by zone (global ones included) or establishment. |
 | Worker events | `/api/worker-events` | `POST` takes a **list** of worker/event pairs. You can list assignments by worker, event or establishment. |
 | Time entries | `/api/time-entries` | Workers clock in and out; owners enter, clock out, correct and void entries. See below. |
 | Rates | `/api/workers/{workerId}/rates` | A worker's hourly rates. Owners and admins only. |
@@ -762,7 +764,7 @@ All endpoints are under `/api` and need a bearer token, except `POST /api/auth/l
 | Method and path | Body | Answer | Who |
 |---|---|---|---|
 | `POST /api/workers/with-user` | `{ "establishmentId": 1, "user": { same fields as POST /api/users/create/worker } }` | **201** `{ "user": {...}, "worker": {...} }`. The account and the link are saved together or not at all. | The establishment's owner or an admin |
-| `POST /api/worker-shifts/with-events` | `{ "shifts": [ same items as POST /api/worker-shifts ], "assignments": [ { "workerId": 4, "eventId": 9 } ] }`. `assignments` may be empty. | **201** `{ "shifts": [...], "assignments": [...] }`. The shifts are saved first and the assignments are checked against them, so a new shift can cover its events. All or nothing: the error names the item, `Shift [1]: ...` or `Assignment [0]: ...`. Each worker gets one email with both lists. | The owner of every worker and event, or an admin |
+| `POST /api/worker-shifts/with-events` | `{ "shifts": [ same items as POST /api/worker-shifts ], "assignments": [ { "workerId": 4, "eventId": 9 } ] }`. `assignments` may be empty. | **201** `{ "shifts": [...], "assignments": [...] }`. The shifts are saved first and the assignments are checked against them, so a new shift can cover its events. All or nothing: the error names the item, `Shift [1]: ...` or `Assignment [0]: ...`. Each worker gets one notification with both lists. | The owner of every worker and event, or an admin |
 | `PUT /api/workers/{id}/active` | `{ "active": false }` | **200** the worker. Repeating it changes nothing. | The worker's owner or an admin |
 | `PUT /api/users/{id}/password/reset` | `{ "newPassword": "..." }` | **204**. The user's older tokens stop working. | An admin (not on another admin) or the worker's owner |
 | `GET /api/worker-events/establishment/{id}?from&to` | | **200** list of assignments. A worker gets only their own. | The owner, its workers or an admin |
@@ -789,7 +791,8 @@ All endpoints are under `/api` and need a bearer token, except `POST /api/auth/l
 | `GET /api/time-entries/establishment/{id}/open` | | **200** the entries open right now | The owner or an admin |
 | `GET /api/workers/{workerId}/rates` | | **200** rates, the latest `effectiveFrom` first | The owner or an admin |
 | `POST /api/workers/{workerId}/rates` | `{ "hourlyRate": 12.50, "effectiveFrom": "2026-11-01" }` | **201** the rate | The owner or an admin |
-| `DELETE /api/workers/{workerId}/rates/{rateId}` | | **204**, only for a rate that hasn't taken effect yet | The owner or an admin |
+| `PUT /api/workers/{workerId}/rates/{rateId}` | `{ "hourlyRate": 13.00, "effectiveFrom": "2026-11-01" }` | **200** the rate; **409** if another rate starts that day | The owner or an admin |
+| `DELETE /api/workers/{workerId}/rates/{rateId}` | | **204**; **409** for the worker's only rate | The owner or an admin |
 | `GET /api/reports/establishment/{id}/hours?from&to` | | **200** the hours report | The owner or an admin |
 | `GET /api/reports/worker/{workerId}/days?from&to` | | **200** the daily report; costs are null for the worker | The owner, an admin or the worker |
 | `GET /api/reports/establishment/{id}/hours.csv?from&to` | | **200** `text/csv` file | The owner or an admin |
@@ -926,7 +929,19 @@ Every error comes back in the same shape:
 
 ## Running locally
 
-Copy `.env.example` to `.env` and fill it in. It lists every variable the app reads, with its default. At least set `JWT_SECRET` (`openssl rand -base64 48`), `RESEND_API_KEY` and, on a new database, `APP_ADMIN_USERNAME`, `APP_ADMIN_PASSWORD` and `APP_ADMIN_EMAIL` so you can sign in.
+Copy `.env.example` to `.env` and fill it in. It lists every variable the app reads, with its default. At least set `JWT_SECRET` (`openssl rand -base64 48`) and, on a new database, `APP_ADMIN_USERNAME`, `APP_ADMIN_PASSWORD` and `APP_ADMIN_EMAIL` so you can sign in.
+
+### Profiles
+
+The database depends on the Spring profile; everything else in `.env` is shared.
+
+| Profile | When | Database settings |
+|---|---|---|
+| `dev` | The default: no profile chosen (`./mvnw spring-boot:run`, the IDE) | `.env.dev` (`application-dev.properties`) |
+| `prod` | Fly.io (`SPRING_PROFILES_ACTIVE` in `fly.toml`), or `./mvnw spring-boot:run -Dspring-boot.run.profiles=prod` | Fly secrets; locally `.env.prod` (`application-prod.properties`) |
+| `test` | The integration tests | `DB_*` environment variables (see [Tests](#tests)) |
+
+Put `DB_URL`, `DB_USERNAME` and `DB_PASSWORD` in `.env.dev` and `.env.prod`, not in `.env`. A profile's file overrides `.env`, and environment variables override both. Every `.env*` file but `.env.example` is git-ignored. Forgetting the profile runs `dev`, so a local run never reaches the production database by accident.
 
 **With Docker** (no Java or PostgreSQL needed):
 
@@ -936,7 +951,7 @@ docker compose up --build
 
 This starts PostgreSQL 16 and the API on http://localhost:8080. The API reads `.env` but always uses the compose database, whatever `DB_URL` says. `docker compose down -v` deletes the database.
 
-**With Maven**, against your own PostgreSQL (the `DB_*` variables in `.env`): run `./mvnw spring-boot:run`, or start `KhronosDemoApplication` from your IDE.
+**With Maven**, against your own PostgreSQL (the `DB_*` variables in `.env.dev`): run `./mvnw spring-boot:run`, or start `KhronosDemoApplication` from your IDE.
 
 Swagger UI is at http://localhost:8080/swagger-ui.html: call `POST /api/auth/login`, then paste the `accessToken` into **Authorize**.
 
@@ -962,19 +977,40 @@ Flyway owns the schema. The scripts are in `src/main/resources/db/migration` and
 - `V19` adds `refresh_sessions`, one row per signed-in device holding the hashes of its current and previous refresh token, with RLS on. It only adds a sequence, a table and indexes, so it runs on a database that already has data.
 - `V20` adds `notifications`, the in-app list, with RLS on. It only adds a sequence, a table and indexes, so it runs on a database that already has data.
 - `V21` makes `notifications.id` an identity column instead of taking ids from `notifications_seq` in blocks of 50, so every change that writes a notice runs the same statements every time (a block ran out one notice in fifty and cost an extra query). The ids already used are kept.
-- Any schema change goes in a new script, `V22__what_it_does.sql`, `V23__...`. Never edit a script that has already run anywhere.
+- `V22` lets an event be global, in every zone of its establishment: `events` gets an `establishment_id`, filled in from each event's zone, and `zone_id` becomes nullable (null for a global event). It runs on a database that already has data.
+- `V23` makes `users.email` nullable, so a user (an owner's worker, typically) can have no email. The unique constraint stays; PostgreSQL lets any number of rows have none. It runs on a database that already has data.
+- `V24` adds the optional `notes` column (`varchar(500)`) to `worker_shifts`. It only adds a nullable column, so it runs on a database that already has data.
+- Any schema change goes in a new script, `V25__what_it_does.sql`, `V26__...`. Never edit a script that has already run anywhere.
 
 ### Tests
 
-The integration tests start the whole app against a real, **empty** PostgreSQL database given by `DB_URL`, `DB_USERNAME` and `DB_PASSWORD`, and empty every table before and after each test. Never point them at a database whose data you need: the app also reads `DB_URL` from `.env`, so override it as below. As a safety net the tests refuse to start, before migrating anything, unless the database name contains `test`. `JWT_SECRET` and `RESEND_API_KEY` must also be set (any values; no email is sent). Push is on in the tests, with a VAPID pair made for them in `application-test.properties`, and nothing is pushed: `WebPushClient` is mocked.
+The integration tests start the whole app against a real, **empty** PostgreSQL database given by `DB_URL`, `DB_USERNAME` and `DB_PASSWORD`, and empty every table before and after each test. Never point them at a database whose data you need. They run with the `test` profile, so `.env.dev` and `.env.prod` are not read, but `.env` is: keep `DB_*` out of it and set them as below. As a safety net the tests refuse to start, before migrating anything, unless the database name contains `test`. `JWT_SECRET` must also be set (any value). Push is on in the tests, with a VAPID pair made for them in `application-test.properties`, and nothing is pushed: `WebPushClient` is mocked.
 
 ```bash
 docker run -d --name khronos-test-db -p 5433:5432 -e POSTGRES_USER=khronos -e POSTGRES_PASSWORD=khronos -e POSTGRES_DB=khronos_test postgres:16-alpine
 DB_URL=jdbc:postgresql://localhost:5433/khronos_test DB_USERNAME=khronos DB_PASSWORD=khronos \
-JWT_SECRET=test-only-secret-0123456789-abcdefghijkl RESEND_API_KEY=test ./mvnw test
+JWT_SECRET=test-only-secret-0123456789-abcdefghijkl ./mvnw test
 ```
 
 `./mvnw test -Dtest=TokenFlowTests` checks the token rules without a database. CI runs the same suite on every push and pull request (`.github/workflows/ci.yml`).
+
+## Deploying to Fly.io
+
+The API runs on Fly.io as app `unfurling-moonrise-5750` in `lhr` (London), in the same city as the Supabase database (`eu-west-2`, London): https://unfurling-moonrise-5750.fly.dev. `fly.toml` builds the `Dockerfile` as it is and keeps one machine always running (`auto_stop_machines = 'off'`, `min_machines_running = 1`).
+
+The machine is a `shared-cpu-2x` with 512 MB and 512 MB of swap, about $4.40 a month, under the $5 below which Fly waives a personal organization's bill (a 1 GB `shared-cpu-1x` is $6.70). Shared CPUs drop to a baseline of 6.25% of a core per vCPU once their burst balance is spent, and a JVM boot spends it: on a `shared-cpu-1x`, three restarts in a row left the app still starting after 5 minutes, until Fly stopped it. With two vCPUs and `JAVA_TOOL_OPTIONS` in `fly.toml` (C1 compiler only, Serial GC, heap at 60% of memory) it starts in about 13 s. Avoid restarting it many times in a row (each `fly secrets set` is a restart); if it ever hangs on startup again, the "CPU Quota Balance and Throttling" panel in Fly's Grafana shows whether it was throttled. A stopped machine would make the first request wait for the JVM to boot (about 30 s), drop the `@Async` emails sent after a response, and the login limits are counted in memory, per machine. The health check calls `/actuator/health`, with a 60 s grace period for the start.
+
+Fly runs the `prod` profile (`SPRING_PROFILES_ACTIVE = 'prod'` in `fly.toml`). The variables in `.env` and `.env.prod` are Fly secrets, not part of the image. To change one, or to load a file again:
+
+```bash
+fly secrets set JWT_SECRET=...                                # restarts the machine
+grep -v -E '^\s*(#|$)' .env | fly secrets import              # every variable in .env
+grep -v -E '^\s*(#|$)' .env.prod | fly secrets import         # the production database
+```
+
+To ship a change, run `fly deploy --ha=false` from this directory: `--ha=false` keeps it at one machine. `fly status` and `fly logs` show how it went. `fly deploy` uploads the folder as it is, uncommitted changes included; to ship exactly what a branch has committed, deploy from a clean export: `git archive HEAD | tar -x -C <empty dir>`, copy `fly.toml` in, and run `fly deploy --ha=false` there.
+
+`CORS_ALLOWED_ORIGINS` is the front on Cloudflare, https://khronos-demo-front.dmorgal31.workers.dev. Add any other origin the app is served from, comma-separated.
 
 ## Project structure
 
@@ -985,7 +1021,7 @@ src/main/java/com/moga/khronosdemo
 ├── dtos/          request/*RequestDTO (with validation) and response/*ResponseDTO, including CSV downloads
 ├── entities/      JPA entities and the Role enum
 ├── exceptions/    Domain exceptions and GlobalExceptionHandler
-├── notifications/ Notification events, the listener that emails workers and pushes to their devices, the one that keeps them in the in-app list, and Web Push (encryption, VAPID, sending)
+├── notifications/ Notification events, the listener that pushes to workers' devices, the one that keeps them in the in-app list, and Web Push (encryption, VAPID, sending)
 ├── mappers/       Conversions between entities and DTOs
 ├── repositories/  Spring Data JPA repositories, including the overlap and coverage queries
 ├── security/      SecurityConfig, JwtConfig, PasswordConfig, AccessGuard, the user-details service, plan checks,

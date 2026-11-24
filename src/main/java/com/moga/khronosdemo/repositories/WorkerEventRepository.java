@@ -21,17 +21,17 @@ public interface WorkerEventRepository extends JpaRepository<WorkerEvent, Long> 
 
     // The worker's assignments to events in either of two ranges of local time, each [from, until), that no
     // shift of the worker covers: none in the event's zone has started by the event's time and is still
-    // running (the same test as WorkerShiftRepository.existsShiftCoveringEvent). The event and its zone
-    // come with each assignment, for the notification.
+    // running (the same test as WorkerShiftRepository.existsShiftCoveringEvent); for a global event, in any
+    // zone. The event and its zone come with each assignment, for the notification.
     @Query("""
-            select we from WorkerEvent we join fetch we.event e join fetch e.zone z
+            select we from WorkerEvent we join fetch we.event e left join fetch e.zone z
             where we.worker.userId = :workerId
               and (e.dateTime >= :from and e.dateTime < :until
                    or e.dateTime >= :otherFrom and e.dateTime < :otherUntil)
               and not exists (
                   select s.id from WorkerShift s
                   where s.worker.userId = :workerId
-                    and s.zone = z
+                    and (z is null or s.zone = z)
                     and s.startsAt <= e.dateTime
                     and s.endsAt > e.dateTime)
             order by e.dateTime, we.id
@@ -47,7 +47,7 @@ public interface WorkerEventRepository extends JpaRepository<WorkerEvent, Long> 
     // give PostgreSQL its type.
     @Query("""
             select we from WorkerEvent we join we.event e
-            where e.zone.establishment.id = :establishmentId
+            where e.establishment.id = :establishmentId
               and (:workerId is null or we.worker.userId = :workerId)
               and (cast(:from as LocalDateTime) is null or e.dateTime >= :from)
               and (cast(:until as LocalDateTime) is null or e.dateTime < :until)

@@ -162,6 +162,27 @@ class ReportTests extends IntegrationTest {
     }
 
     @Test
+    void editingOrDeletingARateRepricesTheDaysItCovers() throws Exception {
+        Long saturdays = workerRateRepository.findByWorker_UserIdOrderByEffectiveFromDesc(ana.getUserId()).get(0).getId();
+        Long first = workerRateRepository.findByWorker_UserIdOrderByEffectiveFromDesc(ana.getUserId()).get(1).getId();
+
+        // The first rate from 10 to 20: (450 x 20 + 120 x 12) / 60
+        mockMvc.perform(putJson("/api/workers/{id}/rates/{rateId}", """
+                        { "hourlyRate": 20, "effectiveFrom": "2030-01-01" }
+                        """, ana.getUserId(), first).with(as(owner)))
+                .andExpect(status().isOk());
+        mockMvc.perform(getJson("/api/reports/worker/{id}/days" + RANGE, ana.getUserId()).with(as(owner)))
+                .andExpect(jsonPath("$.actualCost").value(174.0));
+
+        // Without the rate in force, Sunday falls back to the one before: (450 + 120) x 20 / 60
+        mockMvc.perform(deleteJson("/api/workers/{id}/rates/{rateId}", ana.getUserId(), saturdays).with(as(owner)))
+                .andExpect(status().isNoContent());
+        mockMvc.perform(getJson("/api/reports/establishment/{id}/hours" + RANGE, venue.getId()).with(as(owner)))
+                .andExpect(jsonPath("$.workers[0].currentHourlyRate").value(20.0))
+                .andExpect(jsonPath("$.workers[0].actualCost").value(190.0));
+    }
+
+    @Test
     void listsEachDayOfAWorkerWithItsStatus() throws Exception {
         mockMvc.perform(getJson("/api/reports/worker/{id}/days" + RANGE, ana.getUserId()).with(as(owner)))
                 .andExpect(status().isOk())

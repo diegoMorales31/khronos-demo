@@ -94,6 +94,32 @@ class NotificationInboxTests extends IntegrationTest {
     }
 
     @Test
+    void changingOnlyTheNotesOfAShiftTellsTheWorker() throws Exception {
+        WorkerShift shift = createShift(worker, hall, DAY, "18:00", "23:00");
+
+        mockMvc.perform(putJson("/api/worker-shifts/{id}", """
+                        { "workerId": %d, "zoneId": %d, "date": "2030-05-10", "startTime": "18:00", "endTime": "23:00",
+                          "notes": "Open the terrace" }
+                        """.formatted(worker.getUserId(), hall.getId()), shift.getId()).with(as(owner)))
+                .andExpect(status().isOk());
+
+        mockMvc.perform(getJson("/api/notifications").with(as(worker)))
+                .andExpect(jsonPath("$.items", hasSize(1)))
+                .andExpect(jsonPath("$.items[0].type").value("SHIFT_CHANGED"))
+                .andExpect(jsonPath("$.items[0].data.before.notes").value(nullValue()))
+                .andExpect(jsonPath("$.items[0].data.after.notes").value("Open the terrace"))
+                .andExpect(jsonPath("$.items[0].data.after.startTime").value("18:00"));
+
+        // Saving it again unchanged tells nobody
+        mockMvc.perform(putJson("/api/worker-shifts/{id}", """
+                        { "workerId": %d, "zoneId": %d, "date": "2030-05-10", "startTime": "18:00", "endTime": "23:00",
+                          "notes": "Open the terrace" }
+                        """.formatted(worker.getUserId(), hall.getId()), shift.getId()).with(as(owner)))
+                .andExpect(status().isOk());
+        assertEquals(1, noticesOf(worker));
+    }
+
+    @Test
     void editingAndDeletingAShiftLeaveTheirNotices() throws Exception {
         WorkerShift shift = createShift(worker, hall, DAY, "18:00", "23:00");
 

@@ -1,6 +1,7 @@
 package com.moga.khronosdemo.controllers;
 
 import com.moga.khronosdemo.dtos.request.EventRequestDTO;
+import com.moga.khronosdemo.dtos.request.GlobalEventRequestDTO;
 import com.moga.khronosdemo.dtos.response.EventResponseDTO;
 import com.moga.khronosdemo.services.EventService;
 import com.moga.khronosdemo.validation.MaxBatchSize;
@@ -29,6 +30,15 @@ public class EventController {
     @PreAuthorize("hasRole('PLATFORM_ADMIN') or @access.ownsZones(#request.![zoneId()])")
     public List<EventResponseDTO> create(@RequestBody @NotEmpty @MaxBatchSize List<@Valid EventRequestDTO> request) {
         return eventService.create(request);
+    }
+
+    // Global events: each one takes place in every zone of the establishment
+    @PostMapping("/establishment/{establishmentId}")
+    @ResponseStatus(HttpStatus.CREATED)
+    @PreAuthorize("hasRole('PLATFORM_ADMIN') or @access.ownsEstablishment(#establishmentId)")
+    public List<EventResponseDTO> createGlobal(@PathVariable Long establishmentId,
+                                               @RequestBody @NotEmpty @MaxBatchSize List<@Valid GlobalEventRequestDTO> request) {
+        return eventService.createGlobal(establishmentId, request);
     }
 
     @GetMapping
@@ -63,6 +73,13 @@ public class EventController {
     @PreAuthorize("hasRole('PLATFORM_ADMIN') or (@access.ownsEvent(#id) and @access.ownsZone(#request.zoneId()))")
     public EventResponseDTO update(@PathVariable Long id, @Valid @RequestBody EventRequestDTO request) {
         return eventService.update(id, request);
+    }
+
+    // Makes the event global (or keeps it so), in every zone of the establishment it belongs to
+    @PutMapping("/{id}/global")
+    @PreAuthorize("hasRole('PLATFORM_ADMIN') or @access.ownsEvent(#id)")
+    public EventResponseDTO updateGlobal(@PathVariable Long id, @Valid @RequestBody GlobalEventRequestDTO request) {
+        return eventService.updateGlobal(id, request);
     }
 
     @DeleteMapping("/{id}")

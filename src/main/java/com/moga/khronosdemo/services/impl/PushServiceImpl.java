@@ -9,6 +9,7 @@ import com.moga.khronosdemo.exceptions.InvalidRequestException;
 import com.moga.khronosdemo.notifications.PushMessage;
 import com.moga.khronosdemo.notifications.WebPushClient;
 import com.moga.khronosdemo.notifications.WebPushCrypto;
+import com.moga.khronosdemo.repositories.InboxNotificationRepository;
 import com.moga.khronosdemo.repositories.PushSubscriptionRepository;
 import com.moga.khronosdemo.repositories.UserRepository;
 import com.moga.khronosdemo.services.PushService;
@@ -42,15 +43,18 @@ public class PushServiceImpl implements PushService {
     static final int MAX_DEVICES_PER_USER = 10;
 
     private final PushSubscriptionRepository subscriptionRepository;
+    private final InboxNotificationRepository inboxNotificationRepository;
     private final UserRepository userRepository;
     private final WebPushClient webPushClient;
     private final PushProperties properties;
     private final Clock clock;
     private final JsonMapper jsonMapper = JsonMapper.builder().build();
 
-    public PushServiceImpl(PushSubscriptionRepository subscriptionRepository, UserRepository userRepository,
+    public PushServiceImpl(PushSubscriptionRepository subscriptionRepository,
+                           InboxNotificationRepository inboxNotificationRepository, UserRepository userRepository,
                            WebPushClient webPushClient, PushProperties properties, Clock clock) {
         this.subscriptionRepository = subscriptionRepository;
+        this.inboxNotificationRepository = inboxNotificationRepository;
         this.userRepository = userRepository;
         this.webPushClient = webPushClient;
         this.properties = properties;
@@ -106,8 +110,16 @@ public class PushServiceImpl implements PushService {
         if (!properties.enabled()) {
             return;
         }
-        byte[] payload = jsonMapper.writeValueAsBytes(Map.of("title", message.title(), "body", message.body(), "url", message.url()));
-        for (PushSubscription device : subscriptionRepository.findByUser_IdOrderByCreatedAtDesc(userId)) {
+        List<PushSubscription> devices = subscriptionRepository.findByUser_IdOrderByCreatedAtDesc(userId);
+        if (devices.isEmpty()) {
+            return;
+        }
+        // The notice was saved with the change, before this push, so the count already includes it.
+        // The service worker shows it on the app's icon
+        long unread = inboxNotificationRepository.countByUser_IdAndReadAtIsNull(userId);
+        byte[] payload = jsonMapper.writeValueAsBytes(Map.of("title", message.title(), "body", message.body(), "url", message.url(),
+                "unread", unread));
+        for (PushSubscription device : devices) {
             try {
                 int status = webPushClient.send(device.getEndpoint(), device.getP256dh(), device.getAuth(), payload);
                 if (status == 404 || status == 410) {

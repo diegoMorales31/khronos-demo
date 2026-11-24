@@ -34,6 +34,13 @@ public class WorkerRateController {
         return workerRateService.create(workerId, request);
     }
 
+    @PutMapping("/{rateId}")
+    @PreAuthorize("hasRole('PLATFORM_ADMIN') or @access.ownsWorker(#workerId)")
+    public WorkerRateResponseDTO update(@PathVariable Long workerId, @PathVariable Long rateId,
+                                       @Valid @RequestBody WorkerRateRequestDTO request) {
+        return workerRateService.update(workerId, rateId, request);
+    }
+
     @DeleteMapping("/{rateId}")
     @ResponseStatus(HttpStatus.NO_CONTENT)
     @PreAuthorize("hasRole('PLATFORM_ADMIN') or @access.ownsWorker(#workerId)")

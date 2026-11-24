@@ -3,6 +3,7 @@ package com.moga.khronosdemo.services.impl;
 import com.moga.khronosdemo.dtos.request.ZoneRequestDTO;
 import com.moga.khronosdemo.dtos.response.ZoneResponseDTO;
 import com.moga.khronosdemo.entities.Establishment;
+import com.moga.khronosdemo.entities.WorkerShift;
 import com.moga.khronosdemo.entities.Zone;
 import com.moga.khronosdemo.exceptions.BusinessRuleException;
 import com.moga.khronosdemo.exceptions.ResourceNotFoundException;
@@ -29,13 +30,16 @@ public class ZoneServiceImpl implements ZoneService {
     private final EstablishmentRepository establishmentRepository;
     private final ZoneMapper zoneMapper;
     private final ApplicationEventPublisher eventPublisher;
+    private final EventAssignmentReconciler assignmentReconciler;
 
     public ZoneServiceImpl(ZoneRepository zoneRepository, EstablishmentRepository establishmentRepository,
-                           ZoneMapper zoneMapper, ApplicationEventPublisher eventPublisher) {
+                           ZoneMapper zoneMapper, ApplicationEventPublisher eventPublisher,
+                           EventAssignmentReconciler assignmentReconciler) {
         this.zoneRepository = zoneRepository;
         this.establishmentRepository = establishmentRepository;
         this.zoneMapper = zoneMapper;
         this.eventPublisher = eventPublisher;
+        this.assignmentReconciler = assignmentReconciler;
     }
 
     @Override
@@ -93,8 +97,12 @@ public class ZoneServiceImpl implements ZoneService {
     public void delete(Long id) {
         Zone zone = getZone(id);
 
-        zone.getWorkerShifts().forEach(shift -> eventPublisher.publishEvent(
-                new ShiftCancelledNotification(Recipient.of(shift.getWorker()), ShiftDetails.of(shift))));
+        List<WorkerShift> shifts = List.copyOf(zone.getWorkerShifts());
+        List<ShiftDetails> shiftDetails = shifts.stream().map(ShiftDetails::of).toList();
+        for (int i = 0; i < shifts.size(); i++) {
+            eventPublisher.publishEvent(
+                    new ShiftCancelledNotification(Recipient.of(shifts.get(i).getWorker()), shiftDetails.get(i)));
+        }
 
         zone.getEvents().forEach(event -> {
             EventDetails details = EventDetails.of(event);
@@ -104,6 +112,11 @@ public class ZoneServiceImpl implements ZoneService {
         });
 
         zoneRepository.delete(zone);
+
+        // The zone's shifts may have been what covered their workers' global events, which stay
+        for (int i = 0; i < shifts.size(); i++) {
+            assignmentReconciler.unassignUncoveredEvents(shifts.get(i).getWorker(), shiftDetails.get(i), null);
+        }
     }
 
     private Zone getZone(Long id) {

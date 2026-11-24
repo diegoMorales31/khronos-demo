@@ -52,8 +52,8 @@ public class WorkerEventServiceImpl implements WorkerEventService {
     public List<WorkerEventResponseDTO> create(List<WorkerEventRequestDTO> requests) {
         AssignmentBatch notifications = new AssignmentBatch();
         List<WorkerEventResponseDTO> created = create(requests, notifications);
-        // One email per worker listing all the events they were assigned to. Published inside the transaction,
-        // so if any assignment of the batch is rejected nothing is committed and no email is sent
+        // One notification per worker listing all the events they were assigned to. Published inside the
+        // transaction, so if any assignment of the batch is rejected nothing is committed and nobody is notified
         notifications.publish(eventPublisher);
         return created;
     }
@@ -113,9 +113,12 @@ public class WorkerEventServiceImpl implements WorkerEventService {
         LocalTime eventTime = event.getDateTime().toLocalTime();
 
         // A shift from the day before that runs past midnight can cover an event in the early hours
-        if (!workerShiftRepository.existsShiftCoveringEvent(worker.getUserId(), event.getZone().getId(), event.getDateTime())) {
-            throw new BusinessRuleException("The worker has no shift in zone '" + event.getZone().getName()
-                    + "' on " + eventDate + " that has started by " + eventTime + " and is still running");
+        // A global event takes place in every zone, so a shift in any of them covers it
+        Long zoneId = event.isGlobal() ? null : event.getZone().getId();
+        if (!workerShiftRepository.existsShiftCoveringEvent(worker.getUserId(), zoneId, event.getDateTime())) {
+            String where = event.isGlobal() ? "" : " in zone '" + event.getZone().getName() + "'";
+            throw new BusinessRuleException("The worker has no shift" + where
+                    + " on " + eventDate + " that has started by " + eventTime + " and is still running");
         }
 
     }

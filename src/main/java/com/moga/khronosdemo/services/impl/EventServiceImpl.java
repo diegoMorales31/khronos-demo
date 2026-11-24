@@ -1,15 +1,20 @@
 package com.moga.khronosdemo.services.impl;
 
 import com.moga.khronosdemo.dtos.request.EventRequestDTO;
+import com.moga.khronosdemo.dtos.request.GlobalEventRequestDTO;
 import com.moga.khronosdemo.dtos.response.EventResponseDTO;
+import com.moga.khronosdemo.entities.Establishment;
 import com.moga.khronosdemo.entities.Event;
+import com.moga.khronosdemo.entities.Worker;
 import com.moga.khronosdemo.entities.Zone;
 import com.moga.khronosdemo.exceptions.BusinessRuleException;
 import com.moga.khronosdemo.exceptions.ResourceNotFoundException;
 import com.moga.khronosdemo.mappers.EventMapper;
 import com.moga.khronosdemo.notifications.EventDetails;
 import com.moga.khronosdemo.notifications.EventUnassignedNotification;
+import com.moga.khronosdemo.notifications.EventsAnnouncedNotification;
 import com.moga.khronosdemo.notifications.Recipient;
+import com.moga.khronosdemo.repositories.EstablishmentRepository;
 import com.moga.khronosdemo.repositories.EventRepository;
 import com.moga.khronosdemo.repositories.WorkerEventRepository;
 import com.moga.khronosdemo.repositories.WorkerRepository;
@@ -29,6 +34,7 @@ public class EventServiceImpl implements EventService {
 
     private final EventRepository eventRepository;
     private final ZoneRepository zoneRepository;
+    private final EstablishmentRepository establishmentRepository;
     private final WorkerRepository workerRepository;
     private final WorkerEventRepository workerEventRepository;
     private final EventMapper eventMapper;
@@ -36,11 +42,12 @@ public class EventServiceImpl implements EventService {
     private final EventAssignmentReconciler assignmentReconciler;
 
     public EventServiceImpl(EventRepository eventRepository, ZoneRepository zoneRepository,
-                            WorkerRepository workerRepository, WorkerEventRepository workerEventRepository,
+                            EstablishmentRepository establishmentRepository, WorkerRepository workerRepository, WorkerEventRepository workerEventRepository,
                             EventMapper eventMapper, ApplicationEventPublisher eventPublisher,
                             EventAssignmentReconciler assignmentReconciler) {
         this.eventRepository = eventRepository;
         this.zoneRepository = zoneRepository;
+        this.establishmentRepository = establishmentRepository;
         this.workerRepository = workerRepository;
         this.workerEventRepository = workerEventRepository;
         this.eventMapper = eventMapper;
@@ -57,6 +64,27 @@ public class EventServiceImpl implements EventService {
             Event event = eventMapper.toEntity(request, getZone(request.zoneId()));
             created.add(eventMapper.toResponse(eventRepository.save(event)));
         }
+
+        return created;
+    }
+
+    @Override
+    public List<EventResponseDTO> createGlobal(Long establishmentId, List<GlobalEventRequestDTO> requests) {
+
+        Establishment establishment = establishmentRepository.findById(establishmentId)
+                .orElseThrow(() -> new ResourceNotFoundException("Establishment", establishmentId));
+
+        List<EventResponseDTO> created = new ArrayList<>();
+
+        List<EventDetails> announced = new ArrayList<>();
+
+        for (GlobalEventRequestDTO request : requests) {
+            Event event = eventMapper.toEntity(request, establishment);
+            created.add(eventMapper.toResponse(eventRepository.save(event)));
+            announced.add(EventDetails.of(event));
+        }
+
+        announce(establishmentId, announced, List.of());
 
         return created;
     }
@@ -115,6 +143,30 @@ public class EventServiceImpl implements EventService {
 
     }
 
+    // A global event stays in its establishment, so its assignments only need checking against the new
+    // time; an event that was in one zone may now also be covered by shifts in the other zones.
+    @Override
+    public EventResponseDTO updateGlobal(Long id, GlobalEventRequestDTO request) {
+
+        Event event = lockWithAssignedWorkers(id);
+        boolean wasGlobal = event.isGlobal();
+        List<Long> assignedIds = workerEventRepository.findWorkerIdsByEventId(id);
+
+        EventDetails before = EventDetails.of(event);
+
+        eventMapper.updateEntity(event, request);
+
+        assignmentReconciler.reconcileEventChange(event, before);
+
+        // An event that just became global is told to the whole establishment. The people on it already got
+        // the change (or were taken off it) from the reconciler, so they are not told twice.
+        if (!wasGlobal) {
+            announce(event.getEstablishment().getId(), List.of(EventDetails.of(event)), assignedIds);
+        }
+
+        return eventMapper.toResponse(event);
+    }
+
     @Override
     public void delete(Long id) {
         Event event = lockWithAssignedWorkers(id);
@@ -123,6 +175,16 @@ public class EventServiceImpl implements EventService {
                 new EventUnassignedNotification(Recipient.of(workerEvent.getWorker()), details,
                         EventUnassignedNotification.EVENT_CANCELLED)));
         eventRepository.delete(event);
+    }
+
+    // One notification per active worker of the establishment, with every event of the request, whether or
+    // not they are on them; except the workers in skip. An inactive worker can't sign in, so isn't told.
+    private void announce(Long establishmentId, List<EventDetails> events, List<Long> skip) {
+        for (Worker worker : workerRepository.findByEstablishment_Id(establishmentId)) {
+            if (Boolean.TRUE.equals(worker.getActive()) && !skip.contains(worker.getUserId())) {
+                eventPublisher.publishEvent(new EventsAnnouncedNotification(Recipient.of(worker), events));
+            }
+        }
     }
 
     private Event getEvent(Long id) {

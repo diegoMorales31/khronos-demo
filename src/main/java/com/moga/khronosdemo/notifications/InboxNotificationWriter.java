@@ -13,8 +13,8 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * Puts each notification in the worker's in-app list. Unlike the email and the push, which go after
- * commit, the notice is written just before the commit, in the same transaction: it is saved with the
+ * Puts each notification in the worker's in-app list. Unlike the push, which goes after commit,
+ * the notice is written just before the commit, in the same transaction: it is saved with the
  * change, or not at all. Only the facts are stored (NotificationType says the shape); the app words them
  * in the reader's language.
  */
@@ -62,26 +62,40 @@ public class InboxNotificationWriter {
         record(notification.recipient(), NotificationType.EVENT_UNASSIGNED, data);
     }
 
+    @TransactionalEventListener(phase = TransactionPhase.BEFORE_COMMIT)
+    public void onEventsAnnounced(EventsAnnouncedNotification notification) {
+        if (notification.events().isEmpty()) {
+            return;
+        }
+        record(notification.recipient(), NotificationType.EVENT_ANNOUNCED, Map.of(
+                "events", notification.events().stream().sorted(Comparator.comparing(EventDetails::dateTime)).map(InboxNotificationWriter::event).toList()));
+    }
+
     private void record(Recipient recipient, NotificationType type, Object data) {
         notificationService.record(recipient.userId(), type, data);
     }
 
-    // { date: "2030-05-10", startTime: "18:00", endTime: "02:00", endsNextDay: true, zone: "Bar" }
+    // { date: "2030-05-10", startTime: "18:00", endTime: "02:00", endsNextDay: true, zone: "Bar", notes: null };
+    // notes is null when the shift has none, so a HashMap, which takes a null value
     private static Map<String, Object> shift(ShiftDetails shift) {
-        return Map.of(
-                "date", shift.date().toString(),
-                "startTime", shift.startTime().format(DateTimeFormatter.ofPattern("HH:mm")),
-                "endTime", shift.endTime().format(DateTimeFormatter.ofPattern("HH:mm")),
-                "endsNextDay", shift.endsNextDay(),
-                "zone", shift.zoneName());
+        Map<String, Object> data = new HashMap<>();
+        data.put("date", shift.date().toString());
+        data.put("startTime", shift.startTime().format(DateTimeFormatter.ofPattern("HH:mm")));
+        data.put("endTime", shift.endTime().format(DateTimeFormatter.ofPattern("HH:mm")));
+        data.put("endsNextDay", shift.endsNextDay());
+        data.put("zone", shift.zoneName());
+        data.put("notes", shift.notes());
+        return data;
     }
 
-    // { title: "Wedding dinner", dateTime: "2030-05-10T19:00", zone: "Hall" }, in the establishment's local time
+    // { title: "Wedding dinner", dateTime: "2030-05-10T19:00", zone: "Hall" }, in the establishment's local time;
+    // zone is null for a global event. Map.of refuses a null value, hence the HashMap.
     private static Map<String, Object> event(EventDetails event) {
-        return Map.of(
-                "title", event.title(),
-                "dateTime", event.dateTime().format(DateTimeFormatter.ofPattern("yyyy-MM-dd'T'HH:mm")),
-                "zone", event.zoneName());
+        Map<String, Object> data = new HashMap<>();
+        data.put("title", event.title());
+        data.put("dateTime", event.dateTime().format(DateTimeFormatter.ofPattern("yyyy-MM-dd'T'HH:mm")));
+        data.put("zone", event.zoneName());
+        return data;
     }
 
     private static String reasonCode(String reason) {

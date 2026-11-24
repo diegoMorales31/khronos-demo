@@ -17,6 +17,10 @@ public interface WorkerRateRepository extends JpaRepository<WorkerRate, Long> {
 
     boolean existsByWorker_UserIdAndEffectiveFrom(Long workerId, LocalDate effectiveFrom);
 
+    boolean existsByWorker_UserIdAndEffectiveFromAndIdNot(Long workerId, LocalDate effectiveFrom, Long id);
+
+    long countByWorker_UserId(Long workerId);
+
     // Every rate of the establishment's workers, for the reports, in one query
     @Query("""
             select r from WorkerRate r

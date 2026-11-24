@@ -161,6 +161,26 @@ class WorkerOnboardingTests extends IntegrationTest {
                 .andExpect(jsonPath("$.fieldErrors.user").exists());
     }
 
+    @Test
+    void createsWorkersWithoutAnEmail() throws Exception {
+        // Neither a missing email nor an empty one is a duplicate of the other
+        mockMvc.perform(postJson("/api/workers/with-user", """
+                        { "establishmentId": %d, "user": { "username": "lucia", "password": "%s",
+                          "firstName": "Lucia", "lastName": "Diaz" } }
+                        """.formatted(venueA.getId(), PASSWORD)).with(as(ownerA)))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.user.email").doesNotExist());
+
+        mockMvc.perform(postJson("/api/workers/with-user", """
+                        { "establishmentId": %d, "user": { "username": "marco", "password": "%s",
+                          "firstName": "Marco", "lastName": "Rossi", "email": "" } }
+                        """.formatted(venueA.getId(), PASSWORD)).with(as(ownerA)))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.user.email").doesNotExist());
+
+        assertNull(userRepository.findByUsername("marco").orElseThrow().getEmail());
+    }
+
     // ---- Helpers ----
 
     private static String withUserJson(Long establishmentId, String username) {

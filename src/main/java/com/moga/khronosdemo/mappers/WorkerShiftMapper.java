@@ -23,7 +23,8 @@ public class WorkerShiftMapper {
                 workerShift.getEndTime(),
                 zone != null ? zone.getId() : null,
                 workerShift.endsNextDay(),
-                workerShift.getDurationMinutes()
+                workerShift.getDurationMinutes(),
+                workerShift.getNotes()
         );
     }
 
@@ -42,5 +43,6 @@ public class WorkerShiftMapper {
         workerShift.setStartTime(request.startTime());
         workerShift.setEndTime(request.endTime());
         workerShift.setZone(zone);
+        workerShift.setNotes(request.notes() == null || request.notes().isBlank() ? null : request.notes().trim());
     }
 }
