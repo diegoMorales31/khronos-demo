@@ -1008,7 +1008,13 @@ grep -v -E '^\s*(#|$)' .env | fly secrets import              # every variable i
 grep -v -E '^\s*(#|$)' .env.prod | fly secrets import         # the production database
 ```
 
-To ship a change, run `fly deploy --ha=false` from this directory: `--ha=false` keeps it at one machine. `fly status` and `fly logs` show how it went. `fly deploy` uploads the folder as it is, uncommitted changes included; to ship exactly what a branch has committed, deploy from a clean export: `git archive HEAD | tar -x -C <empty dir>`, copy `fly.toml` in, and run `fly deploy --ha=false` there.
+**Production runs `main`.** Work goes into `dev-2.0`, `dev-2.0` is merged into `main`, and only `main` is deployed. `fly deploy` uploads the folder as it is, uncommitted changes included, so ship from a clean export of `main` rather than from a working copy:
+
+```bash
+git fetch origin && d=$(mktemp -d) && git archive origin/main | tar -x -C "$d" && (cd "$d" && fly deploy --ha=false)
+```
+
+`--ha=false` keeps it at one machine. `fly status` and `fly logs` show how it went.
 
 `CORS_ALLOWED_ORIGINS` is the front on Cloudflare, https://khronos-demo-front.dmorgal31.workers.dev. Add any other origin the app is served from, comma-separated.
 
