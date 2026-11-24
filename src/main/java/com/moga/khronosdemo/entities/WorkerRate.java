@@ -10,7 +10,7 @@ import java.time.LocalDate;
 
 /**
  * What a worker costs per hour, in euros, from a given day until the next rate starts.
- * Rates are never edited; a change of pay is a new rate.
+ * A change of pay is usually a new rate; editing one reprices the days it covers.
  */
 @Entity
 @Table(
@@ -68,5 +68,10 @@ public class WorkerRate {
 
     public Instant getCreatedAt() {
         return createdAt;
+    }
+
+    public void update(BigDecimal hourlyRate, LocalDate effectiveFrom) {
+        this.hourlyRate = hourlyRate;
+        this.effectiveFrom = effectiveFrom;
     }
 }
