@@ -24,7 +24,7 @@ public class TestDatabaseGuard implements FlywayMigrationStrategy {
         if (database == null || !database.toLowerCase(Locale.ROOT).contains("test")) {
             throw new IllegalStateException("Refusing to run the tests against database '" + database
                     + "': they delete every row, so the database name must contain 'test'."
-                    + " Point DB_URL at a throwaway database (see README, Tests).");
+                    + " Point DB_URL at a throwaway database (see docs/REFERENCE.md, Tests).");
         }
         flyway.migrate();
     }
