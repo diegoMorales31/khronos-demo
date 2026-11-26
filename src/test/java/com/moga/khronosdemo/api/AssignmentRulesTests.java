@@ -6,6 +6,7 @@ import com.moga.khronosdemo.entities.User;
 import com.moga.khronosdemo.entities.Worker;
 import com.moga.khronosdemo.entities.WorkerShift;
 import com.moga.khronosdemo.entities.Zone;
+import com.moga.khronosdemo.services.PushService;
 import com.moga.khronosdemo.support.IntegrationTest;
 import jakarta.persistence.EntityManagerFactory;
 import org.hibernate.SessionFactory;
@@ -13,6 +14,7 @@ import org.hibernate.stat.Statistics;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 
 import java.time.LocalDate;
 
@@ -29,6 +31,13 @@ class AssignmentRulesTests extends IntegrationTest {
 
     @Autowired
     private EntityManagerFactory entityManagerFactory;
+
+    // A shift change notifies its worker after the commit, on another thread, and the notification writes
+    // the worker's inbox (fetching a new block of ids now and then). Hibernate's statistics count every
+    // thread, so that work would land in or out of the statements counted below depending on timing. The
+    // count is about the shift change itself, so the notifications are left out
+    @MockitoBean
+    private PushService pushService;
 
     private User owner;
     private Zone hall;
