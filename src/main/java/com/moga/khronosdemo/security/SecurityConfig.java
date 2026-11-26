@@ -42,6 +42,7 @@ public class SecurityConfig {
             "/api/expenses/**",
             "/api/reports/establishment/**",
             "/api/workers/*/rates/**",
+            "/api/establishments/*/payroll/**",
             "/api/time-entries/establishment/**",
             "/api/suppliers/**",
             "/api/products/**",

@@ -30,6 +30,23 @@ public interface StockMovementRepository extends JpaRepository<StockMovement, Lo
             """)
     List<ProductStock> sumByProducts(@Param("productIds") Collection<Long> productIds);
 
+    // The stock of each of these products that has movements dated on or before the day, in one query
+    @Query("""
+            select m.product.id as productId, sum(m.quantity) as stock from StockMovement m
+            where m.product.id in :productIds and m.date <= :day
+            group by m.product.id
+            """)
+    List<ProductStock> sumByProductsOn(@Param("productIds") Collection<Long> productIds, @Param("day") LocalDate day);
+
+    // For each of these products counted after the day, the latest day it was counted
+    @Query("""
+            select m.product.id as productId, max(m.date) as date from StockMovement m
+            where m.product.id in :productIds and m.type = com.moga.khronosdemo.entities.enums.StockMovementType.COUNT
+              and m.date > :day
+            group by m.product.id
+            """)
+    List<ProductDay> lastCountAfter(@Param("productIds") Collection<Long> productIds, @Param("day") LocalDate day);
+
     // Newest business day first, then the latest recorded. from and to filter the business day, inclusive;
     // a null filter is left out
     @Query("""
@@ -83,5 +100,12 @@ public interface StockMovementRepository extends JpaRepository<StockMovement, Lo
         Long getProductId();
 
         BigDecimal getStock();
+    }
+
+    interface ProductDay {
+
+        Long getProductId();
+
+        LocalDate getDate();
     }
 }
