@@ -2,11 +2,13 @@ package com.moga.khronosdemo.services.impl;
 
 import com.moga.khronosdemo.dtos.request.WorkerRateRequestDTO;
 import com.moga.khronosdemo.dtos.response.WorkerRateResponseDTO;
+import com.moga.khronosdemo.entities.Establishment;
 import com.moga.khronosdemo.entities.Worker;
 import com.moga.khronosdemo.entities.WorkerRate;
 import com.moga.khronosdemo.exceptions.BusinessRuleException;
 import com.moga.khronosdemo.exceptions.ResourceNotFoundException;
 import com.moga.khronosdemo.mappers.WorkerRateMapper;
+import com.moga.khronosdemo.repositories.EstablishmentRepository;
 import com.moga.khronosdemo.repositories.WorkerRateRepository;
 import com.moga.khronosdemo.repositories.WorkerRepository;
 import com.moga.khronosdemo.services.WorkerRateService;
@@ -14,6 +16,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Clock;
+import java.time.LocalDate;
 import java.time.temporal.ChronoUnit;
 import java.util.List;
 
@@ -24,13 +27,16 @@ public class WorkerRateServiceImpl implements WorkerRateService {
     private final WorkerRateRepository workerRateRepository;
     private final WorkerRepository workerRepository;
     private final WorkerRateMapper workerRateMapper;
+    private final EstablishmentRepository establishmentRepository;
     private final Clock clock;
 
     public WorkerRateServiceImpl(WorkerRateRepository workerRateRepository, WorkerRepository workerRepository,
-                                 WorkerRateMapper workerRateMapper, Clock clock) {
+                                 WorkerRateMapper workerRateMapper, EstablishmentRepository establishmentRepository,
+                                 Clock clock) {
         this.workerRateRepository = workerRateRepository;
         this.workerRepository = workerRepository;
         this.workerRateMapper = workerRateMapper;
+        this.establishmentRepository = establishmentRepository;
         this.clock = clock;
     }
 
@@ -49,6 +55,7 @@ public class WorkerRateServiceImpl implements WorkerRateService {
     @Override
     public WorkerRateResponseDTO create(Long workerId, WorkerRateRequestDTO request) {
         Worker worker = getWorker(workerId);
+        PayrollServiceImpl.checkRateChange(lockEstablishment(worker), request.effectiveFrom());
         if (workerRateRepository.existsByWorker_UserIdAndEffectiveFrom(workerId, request.effectiveFrom())) {
             throw new BusinessRuleException("The worker already has a rate effective from " + request.effectiveFrom());
         }
@@ -57,10 +64,14 @@ public class WorkerRateServiceImpl implements WorkerRateService {
     }
 
     // Fixes a wrong amount or start day. Costs are worked out from the rates on every read, so the days
-    // the rate covers, before and after the edit, are repriced straight away.
+    // the rate covers, before and after the edit, are repriced straight away; none of them can be a day
+    // the payroll is closed on.
     @Override
     public WorkerRateResponseDTO update(Long workerId, Long rateId, WorkerRateRequestDTO request) {
         WorkerRate rate = getRate(workerId, rateId);
+        // Both the days it covered and those it will cover are repriced, from the earlier start on
+        LocalDate from = request.effectiveFrom().isBefore(rate.getEffectiveFrom()) ? request.effectiveFrom() : rate.getEffectiveFrom();
+        PayrollServiceImpl.checkRateChange(lockEstablishment(rate.getWorker()), from);
         if (workerRateRepository.existsByWorker_UserIdAndEffectiveFromAndIdNot(workerId, request.effectiveFrom(), rateId)) {
             throw new BusinessRuleException("The worker already has a rate effective from " + request.effectiveFrom());
         }
@@ -74,10 +85,18 @@ public class WorkerRateServiceImpl implements WorkerRateService {
     @Override
     public void delete(Long workerId, Long rateId) {
         WorkerRate rate = getRate(workerId, rateId);
+        PayrollServiceImpl.checkRateChange(lockEstablishment(rate.getWorker()), rate.getEffectiveFrom());
         if (workerRateRepository.countByWorker_UserId(workerId) == 1) {
             throw new BusinessRuleException("Cannot delete the worker's only rate; edit it instead");
         }
         workerRateRepository.delete(rate);
+    }
+
+    // A rate change takes the establishment's lock, as closing its payroll does, so the two take turns
+    private Establishment lockEstablishment(Worker worker) {
+        Long establishmentId = worker.getEstablishment().getId();
+        return establishmentRepository.lockById(establishmentId)
+                .orElseThrow(() -> new ResourceNotFoundException("Establishment", establishmentId));
     }
 
     private WorkerRate getRate(Long workerId, Long rateId) {

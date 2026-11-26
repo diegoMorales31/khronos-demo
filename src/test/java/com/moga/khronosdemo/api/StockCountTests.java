@@ -74,12 +74,13 @@ class StockCountTests extends IntegrationTest {
 
     @Test
     void aPastDayCanBeCountedButNotAFutureOne() throws Exception {
+        // The tonic's consumption is dated today, so on Thursday its stock was 0
         mockMvc.perform(postJson("/api/stock-counts", """
                         { "establishmentId": %d, "date": "2030-05-09", "items": [ { "productId": %d, "countedQuantity": 0 } ] }
                         """.formatted(venue.getId(), tonic)).with(as(owner)))
                 .andExpect(status().isCreated())
                 .andExpect(jsonPath("$[0].date").value("2030-05-09"))
-                .andExpect(jsonPath("$[0].quantity").value(2.0))
+                .andExpect(jsonPath("$[0].quantity").value(0.0))
                 .andExpect(jsonPath("$[0].reason").doesNotExist());
         mockMvc.perform(postJson("/api/stock-counts", """
                         { "establishmentId": %d, "date": "2030-05-11", "items": [ { "productId": %d, "countedQuantity": 0 } ] }
@@ -87,6 +88,47 @@ class StockCountTests extends IntegrationTest {
                 .andExpect(status().isConflict())
                 .andExpect(jsonPath("$.message").value("The count date cannot be in the future"))
                 .andExpect(jsonPath("$.code").value("FUTURE_DATE"));
+    }
+
+    @Test
+    void aPastDayIsComparedWithTheStockOfThatDaySoLaterMovementsStillCount() throws Exception {
+        // The rum: 5 bought on Wednesday, 10 more today. On Thursday there were 5, and 4 were counted
+        movement(rum, "PURCHASE", "5", "2030-05-08");
+        mockMvc.perform(postJson("/api/stock-counts", """
+                        { "establishmentId": %d, "date": "2030-05-09", "items": [ { "productId": %d, "countedQuantity": 4 } ] }
+                        """.formatted(venue.getId(), rum)).with(as(owner)))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$[0].quantity").value(-1.0))
+                .andExpect(jsonPath("$[0].stockAfter").value(4.0));
+
+        // Today's purchase still counts: 4 on Thursday plus the 10 of today
+        mockMvc.perform(getJson("/api/products/establishment/{id}", venue.getId()).with(as(owner)))
+                .andExpect(jsonPath("$[?(@.name == 'Ron')].currentStock", contains(14.0)));
+    }
+
+    @Test
+    void refusesACountDatedBeforeALaterCountOfTheSameProductAndRecordsNothing() throws Exception {
+        mockMvc.perform(postJson("/api/stock-counts", """
+                        { "establishmentId": %d, "items": [ { "productId": %d, "countedQuantity": 3 } ] }
+                        """.formatted(venue.getId(), gin)).with(as(owner)))
+                .andExpect(status().isCreated());
+
+        mockMvc.perform(postJson("/api/stock-counts", """
+                        { "establishmentId": %d, "date": "2030-05-09",
+                          "items": [ { "productId": %d, "countedQuantity": 9 }, { "productId": %d, "countedQuantity": 1 } ] }
+                        """.formatted(venue.getId(), rum, gin)).with(as(owner)))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.message").value("Product 'Ginebra' was counted on 2030-05-10; a count can't be dated before it"))
+                .andExpect(jsonPath("$.code").value("PRODUCT_COUNTED_LATER"))
+                .andExpect(jsonPath("$.details.date").value("2030-05-10"));
+        assertEquals(4, stockMovementRepository.count());
+
+        // A second count of the same day is fine: it counts against the first
+        mockMvc.perform(postJson("/api/stock-counts", """
+                        { "establishmentId": %d, "items": [ { "productId": %d, "countedQuantity": 2 } ] }
+                        """.formatted(venue.getId(), gin)).with(as(owner)))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$[0].quantity").value(-1.0));
     }
 
     @Test
@@ -212,9 +254,13 @@ class StockCountTests extends IntegrationTest {
     }
 
     private void movement(Long productId, String type, String quantity) throws Exception {
+        movement(productId, type, quantity, null);
+    }
+
+    private void movement(Long productId, String type, String quantity, String date) throws Exception {
         mockMvc.perform(postJson("/api/stock-movements", """
-                        { "productId": %d, "type": "%s", "quantity": %s }
-                        """.formatted(productId, type, quantity)).with(as(owner)))
+                        { "productId": %d, "type": "%s", "quantity": %s, "date": %s }
+                        """.formatted(productId, type, quantity, date == null ? "null" : "\"" + date + "\"")).with(as(owner)))
                 .andExpect(status().isCreated());
     }
 }

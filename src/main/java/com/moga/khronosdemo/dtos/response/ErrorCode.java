@@ -38,6 +38,16 @@ public enum ErrorCode {
     /** 409 when a day is closed with a cash difference over the threshold and no differenceReason. */
     DIFFERENCE_REASON_REQUIRED,
 
+    /**
+     * 409 when an hourly rate would start, change or be deleted on or before the day the establishment's
+     * payroll is closed through, or the payroll is closed again through that day or an earlier one;
+     * details.closedThrough is that day.
+     */
+    PAYROLL_CLOSED,
+
+    /** 409 when the payroll is reopened to a day that is not before the one it is closed through. */
+    PAYROLL_NOT_CLOSED,
+
     /** 409 when a day is closed before its cash has been counted (countedCash is null). */
     CASH_NOT_COUNTED,
 
@@ -61,6 +71,12 @@ public enum ErrorCode {
 
     /** 409 when a product is inactive and so takes no new stock movements or purchase order lines. */
     PRODUCT_INACTIVE,
+
+    /**
+     * 409 when a stock count is dated before a later count of one of its products, which it would undo;
+     * details.date is that later count's day.
+     */
+    PRODUCT_COUNTED_LATER,
 
     /** 409 when a product's unit is changed after stock movements were recorded or purchase order lines added in it. */
     PRODUCT_UNIT_LOCKED,

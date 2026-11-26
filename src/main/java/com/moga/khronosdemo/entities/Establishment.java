@@ -2,6 +2,7 @@ package com.moga.khronosdemo.entities;
 
 import jakarta.persistence.*;
 
+import java.time.LocalDate;
 import java.time.ZoneId;
 import java.util.ArrayList;
 import java.util.List;
@@ -28,6 +29,10 @@ public class Establishment {
     @ManyToOne(fetch = FetchType.LAZY, optional = false)
     @JoinColumn(name = "owner_id", nullable = false)
     private User owner;
+
+    // The last day of the payroll that has been closed: no rate of its workers can start, change or be
+    // deleted on or before it. Null while nothing has been closed (see PayrollServiceImpl)
+    private LocalDate payrollClosedThrough;
 
     @OneToMany(mappedBy = "establishment", cascade = CascadeType.ALL, orphanRemoval = true)
     private List<Zone> zones = new ArrayList<>();
@@ -91,6 +96,19 @@ public class Establishment {
 
     public void setOwner(User owner) {
         this.owner = owner;
+    }
+
+    public LocalDate getPayrollClosedThrough() {
+        return payrollClosedThrough;
+    }
+
+    public void setPayrollClosedThrough(LocalDate payrollClosedThrough) {
+        this.payrollClosedThrough = payrollClosedThrough;
+    }
+
+    // Whether the payroll is closed on that day, so the rates in force then can't change
+    public boolean isPayrollClosedOn(LocalDate day) {
+        return payrollClosedThrough != null && !day.isAfter(payrollClosedThrough);
     }
 
     public List<Zone> getZones() {

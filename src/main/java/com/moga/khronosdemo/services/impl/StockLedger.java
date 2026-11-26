@@ -35,7 +35,8 @@ import java.util.stream.Collectors;
  * <p>
  * Every movement is recorded while its product's row is locked (ProductRepository.lockAllById), and its
  * stock_after is the stock read under that lock plus its quantity. Two movements of the same product
- * therefore take turns, and the second one starts from the stock the first one left. Whatever changes a
+ * therefore take turns, and the second one starts from the stock the first one left. A count of a past day
+ * is the exception: its stock_after is what was counted, the stock at the end of that day. Whatever changes a
  * product (its unit, whether it is active, deleting it) takes the same lock, so a movement never slips in
  * between that check and the change.
  * <p>
@@ -138,6 +139,19 @@ class StockLedger {
 
     BigDecimal stockOf(Long productId) {
         return stockOf(List.of(productId)).get(productId);
+    }
+
+    // Each product's stock at the end of the day, from the movements dated on or before it, 0 for those
+    // without any. For today it is the stock now, since no movement is dated in the future
+    Map<Long, BigDecimal> stockOn(Collection<Long> productIds, LocalDate day) {
+        Map<Long, BigDecimal> stock = new HashMap<>();
+        if (productIds.isEmpty()) {
+            return stock;
+        }
+        productIds.forEach(id -> stock.put(id, NO_STOCK));
+        stockMovementRepository.sumByProductsOn(productIds, day)
+                .forEach(sum -> stock.put(sum.getProductId(), sum.getStock()));
+        return stock;
     }
 
     // The stock of every product of the establishment; a product missing from the map has none. It adds up
