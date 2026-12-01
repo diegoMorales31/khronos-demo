@@ -16,7 +16,7 @@ And it keeps the inventory of drinks and supplies: suppliers, products, a stock 
 
 | | |
 |---|---|
-| Language | Java 17 |
+| Language | Java 25 |
 | Framework | Spring Boot 4 (Web MVC, Data JPA, Validation, Security, Actuator) |
 | Database | PostgreSQL (Supabase in production) |
 | Migrations | Flyway |

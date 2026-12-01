@@ -34,7 +34,7 @@ The [web app](../khronos-demo-front) is its client.
 
 | | |
 |---|---|
-| Language | Java 17 |
+| Language | Java 25 |
 | Framework | Spring Boot 4 (Web MVC, Data JPA, Validation, Security, Actuator) |
 | Database | PostgreSQL (Supabase in production), schema managed with Flyway |
 | Auth | JWT access tokens and refresh tokens, stateless |
